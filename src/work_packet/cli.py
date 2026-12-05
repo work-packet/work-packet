@@ -751,7 +751,8 @@ def cmd_repos(args) -> int:
 def _template_line(t):
     key = t.key_params()
     return "%-20s %s%s%s" % (t.name, t.title, "  [asks: %s]" % ", ".join(key) if key else "",
-                             " (board)" if t.scope == "board" else "")
+                             " (board)" if t.scope == "board" else
+                             " (package %s)" % t.owner if t.scope == "package" else "")
 
 
 def cmd_template(args) -> int:
@@ -766,7 +767,8 @@ def cmd_template(args) -> int:
                               "broken": [str(e) for e in broken]}, indent=1))
             return 0
         if not ts and not broken:
-            print("No templates for board %s. Put <name>%s files in %s or %s "
+            print("No templates for board %s. Put <name>%s files in %s or %s, "
+                  "or install a package that provides some "
                   "(docs/prompt-intake.md §4)." % (board, templates.SUFFIX,
                                                     templates.global_dir(),
                                                     templates.board_dir(board)))
@@ -788,7 +790,8 @@ def cmd_template(args) -> int:
                              indent=1))
             return 0
         print("%s: %s\n  %s (%s)\n  starter: %s%s" % (
-            t.name, t.title, t.path, t.scope, t.starter,
+            t.name, t.title, t.path,
+            "package " + t.owner if t.scope == "package" else t.scope, t.starter,
             "\n  board: " + t.board if t.board else ""))
         if t.spec.get("help"):
             print("  " + t.spec["help"])

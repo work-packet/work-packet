@@ -13,6 +13,7 @@ from typing import Any, Optional
 GROUPS = (
     "work_packet.harnesses",       # a harness adapter (E10)
     "work_packet.starters",        # a New-task starter
+    "work_packet.templates",       # task templates: a callable returning dirs of *.wpt.md
     "work_packet.cli",             # a command group (E2)
     "work_packet.credentials",     # a credential kind (E3)
     "work_packet.step_hooks",      # code around a harness run (E4)

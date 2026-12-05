@@ -32,6 +32,25 @@ def _no_user_skills(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_installed_templates(monkeypatch):
+    """Task templates that packages installed in this environment provide
+    (``work_packet.templates``) are not offered: tests see only the templates
+    they write. A test that installs fake entry points replaces this."""
+    import importlib.metadata
+    from work_packet import plugins
+    real = importlib.metadata.entry_points
+
+    def eps(group=None, **kw):
+        if group == "work_packet.templates":
+            return []
+        return real(**kw) if group is None else real(group=group, **kw)
+    monkeypatch.setattr(importlib.metadata, "entry_points", eps)
+    plugins._cache.pop("work_packet.templates", None)
+    yield
+    plugins._cache.pop("work_packet.templates", None)
+
+
+@pytest.fixture(autouse=True)
 def _no_host_transcripts(monkeypatch):
     """The token ledger's collector never reads the host's ~/.claude and ~/.codex
     transcripts or its live processes."""

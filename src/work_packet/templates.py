@@ -4,7 +4,9 @@ A template is ``<name>.wpt.md``: YAML front matter (the spec) and a Markdown
 body, the prompt, which is a Jinja2 template. It names a starter and the
 values to give it; rendering (T2) turns a template and its parameters into an
 ordinary recipe. Templates live in ``$WPK_HOME/templates/`` (global) and
-``$WPK_HOME/boards/<board>/templates/`` (the board's, which win by name).
+``$WPK_HOME/boards/<board>/templates/`` (the board's, which win by name), and in
+installed packages that register a ``work_packet.templates`` entry point (below
+both: copy one into ``$WPK_HOME`` to change it).
 
 This module finds, loads and checks them. Every problem names its file and line.
 """
@@ -50,12 +52,13 @@ class Problem:
 class Template:
     name: str
     path: str
-    scope: str               # global | board
+    scope: str               # package | global | board
     spec: dict
     body: str
     body_line: int           # the file line the body starts on
     lines: dict = field(default_factory=dict)     # key path tuple -> file line
-    owner: Optional[str] = None                   # the board whose directory it is in
+    owner: Optional[str] = None   # board: the board whose directory it is in;
+                                  # package: the plugin that provides it
 
     @property
     def title(self):
@@ -124,8 +127,37 @@ def _files(d):
     return [os.path.join(d, n) for n in names if n.endswith(SUFFIX) and not n.startswith(".")]
 
 
+PLUGIN_GROUP = "work_packet.templates"
+
+
+def package_dirs():
+    """``([(plugin, dir)], [TemplateError])``: the template directories installed
+    packages provide. A ``work_packet.templates`` entry point is a callable with no
+    arguments that returns directories of ``*.wpt.md`` files (the same contract as
+    ``agent.skills``); it must be cheap and have no side effects. A plugin that
+    fails to load is listed by ``wpk doctor``; one whose callable fails is broken."""
+    from . import plugins
+    out, broken = [], []
+    for p in plugins.load(PLUGIN_GROUP):
+        if not p.ok:
+            continue
+        try:
+            dirs = p.obj()
+            if isinstance(dirs, (str, os.PathLike)):
+                dirs = [dirs]
+            dirs = [os.fspath(d) for d in dirs]
+        except Exception as e:        # noqa: BLE001  a broken plugin must not break wpk
+            broken.append(TemplateError(p.value or p.name, 1,
+                                        "plugin %s: %s: %s" % (p.name, type(e).__name__, e)))
+            continue
+        out += [(p.name, d) for d in dirs]
+    return out, broken
+
+
 def _dirs(board, h=None):
-    out = [("global", None, global_dir(h))]
+    """Lowest precedence first: a later directory's template wins by name."""
+    out = [("package", name, d) for name, d in package_dirs()[0]]
+    out.append(("global", None, global_dir(h)))
     if board:
         out.append(("board", board, board_dir(board, h)))
     return out
@@ -134,7 +166,7 @@ def _dirs(board, h=None):
 def scan(board=None, h=None):
     """``(templates, broken)`` offered on ``board`` (None: global only), the
     board's over the global ones by name. ``broken``: ``[TemplateError]``."""
-    out, broken = {}, []
+    out, broken = {}, list(package_dirs()[1])
     for scope, owner, d in _dirs(board, h):
         for p in _files(d):
             try:
@@ -158,8 +190,10 @@ def get(name, board=None, h=None):
 
 
 def every_file(h=None):
-    """Every template file: the global ones and each board's, ``[(scope, owner, path)]``."""
-    out = [("global", None, p) for p in _files(global_dir(h))]
+    """Every template file: the packages', the global ones and each board's,
+    ``[(scope, owner, path)]``."""
+    out = [("package", name, p) for name, d in package_dirs()[0] for p in _files(d)]
+    out += [("global", None, p) for p in _files(global_dir(h))]
     try:
         names = sorted(os.listdir(registry.boards_dir(h)))
     except FileNotFoundError:

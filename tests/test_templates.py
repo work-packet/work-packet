@@ -336,3 +336,73 @@ def test_board_template_and_shadow_warning(home, tmp_path):
     p = _write(templates.global_dir(), "clone", "---\nstarter: folder\n---\nx\n")
     assert any(lv == "warning" and "starter's name" in m
                for lv, _, m in _msgs(templates.load(p)))
+
+
+# --- templates from installed packages (the work_packet.templates entry point) ------
+
+class _PkgEP:
+    def __init__(self, name, load):
+        self.name, self.value, self._load = name, "acme.templates:dirs", load
+        self.module, self.dist = "acme.templates", None
+
+    def load(self):
+        return self._load()
+
+
+@pytest.fixture
+def package(home, tmp_path, monkeypatch):
+    """Install fake template plugins: ``package({name: callable})``."""
+    import importlib.metadata
+    from work_packet import plugins
+
+    def install(eps):
+        monkeypatch.setattr(importlib.metadata, "entry_points", lambda group=None: [
+            _PkgEP(n, (lambda f=f: f)) for n, f in eps.items()
+        ] if group == templates.PLUGIN_GROUP else [])
+        plugins._reset()
+    yield install
+    plugins._reset()
+
+
+def test_package_templates_are_offered_below_global_and_board(home, package, tmp_path):
+    d = str(tmp_path / "pkg-templates")
+    _write(d, "a", GOOD.replace("regress-test", "a").replace("Reproduce a bug", "Pkg A"))
+    _write(d, "p", GOOD.replace("regress-test", "p"))
+    package({"acme": lambda: [d]})
+    ts = templates.templates()
+    assert [(t.name, t.scope, t.owner) for t in ts] == [("a", "package", "acme"),
+                                                         ("p", "package", "acme")]
+    assert templates.get("a").title.startswith("Pkg A")
+    _write(templates.global_dir(), "a", GOOD.replace("regress-test", "a"))
+    assert templates.get("a").scope == "global"
+    _board("vl")
+    _write(templates.board_dir("vl"), "p", GOOD.replace("regress-test", "p"))
+    assert [(t.name, t.scope) for t in templates.templates("vl")] == [("a", "global"),
+                                                                       ("p", "board")]
+    assert ("package", "acme", os.path.join(d, "p" + templates.SUFFIX)) in \
+        templates.every_file()
+
+
+def test_package_callable_may_return_one_path_and_failures_are_broken(home, package,
+                                                                      tmp_path):
+    d = tmp_path / "one"
+    _write(str(d), "solo", GOOD.replace("regress-test", "solo"))
+
+    def boom():
+        raise RuntimeError("no share dir")
+    package({"ok": lambda: d, "bad": boom})
+    ts, broken = templates.scan()
+    assert [t.name for t in ts] == ["solo"]
+    assert len(broken) == 1 and "plugin bad: RuntimeError: no share dir" in str(broken[0])
+
+
+def test_cli_shows_package_templates(home, package, tmp_path, capsys):
+    d = str(tmp_path / "pkg")
+    _write(d, "regress-test", GOOD)
+    package({"acme": lambda: [d]})
+    rc, out, _ = _run(capsys, "template", "list")
+    assert rc == 0 and "(package acme)" in out
+    rc, out, _ = _run(capsys, "template", "show", "regress-test")
+    assert rc == 0 and "(package acme)" in out
+    rc, out, _ = _run(capsys, "template", "check")
+    assert rc == 0 and "1 template checked" in out
