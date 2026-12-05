@@ -109,3 +109,83 @@ def test_the_home_table_is_checked():
     assert not schema.validate_config({"home": {"state_dir": "~/x", "state_host": "hosta"}})
     bad = schema.validate_config({"home": {"state_dir": 3, "other": 1}})
     assert {p.field for p in bad} >= {"home.state_dir", "home.other"}
+
+
+# --- spool: writes from a host that may not open the databases -----------------
+
+from work_packet import livecard, scribe, spool  # noqa: E402
+
+
+@pytest.fixture
+def elsewhere(home):
+    """This host shares the home but the databases are on another."""
+    _config(home, '[home]\nstate_host = "not-%s"\n' % registry.socket.gethostname())
+    return home
+
+
+def test_a_changed_project_is_spooled_for_wpkd(elsewhere, monkeypatch):
+    monkeypatch.setattr(livecard, "_entry_of", lambda d, h=None: {"name": "alpha"})
+    monkeypatch.setattr(livecard, "update_project", lambda e, h=None: pytest.fail("opened"))
+    livecard.mark("/x/a/journal.jsonl")
+    livecard.mark("/x/b/journal.jsonl")
+    assert livecard.flush() == ["alpha"]
+    assert len(spool._pending("keep", elsewhere)) == 1          # one per project
+    kept = []
+    monkeypatch.setattr(registry, "get", lambda n, h=None: {"name": n})
+    monkeypatch.setattr(livecard, "update_project", lambda e, h=None: kept.append(e["name"]))
+    assert spool.ingest(elsewhere) == 1
+    assert kept == ["alpha"] and not spool._pending("keep", elsewhere)
+
+
+def test_a_model_call_note_is_spooled_and_written_by_wpkd(elsewhere, monkeypatch):
+    scribe._note_call(elsewhere, "sid-1", "brief", {"wpid": "w1"})
+    assert not os.path.exists(ledger.db_path(elsewhere))
+    _config(elsewhere, "")                                      # now on the state host
+    noted = []
+    monkeypatch.setattr(ledger, "note_session",
+                        lambda con, harness, sid, **kw: noted.append((sid, kw["purpose"], kw["wpid"])))
+    spool.ingest(elsewhere)
+    assert noted == [("sid-1", "brief", "w1")]
+
+
+def test_a_spooled_call_waits_for_wpkd_and_gets_its_error(home, monkeypatch):
+    got = []
+
+    def harvest(data, h):
+        got.append(data["entry"]["name"])
+        if data["entry"]["name"] == "bad":
+            raise RuntimeError("no run dir")
+    monkeypatch.setitem(spool.HANDLERS, "harvest", harvest)
+    monkeypatch.setattr(spool, "POLL_S", 0.05)
+    stop = threading.Event()
+
+    def wpkd():
+        while not stop.is_set():
+            spool.ingest(home)
+            time.sleep(0.05)
+    t = threading.Thread(target=wpkd)
+    t.start()
+    try:
+        spool.call("harvest", {"entry": {"name": "ok"}}, home, timeout=10)
+        with pytest.raises(spool.SpoolError, match="no run dir"):
+            spool.call("harvest", {"entry": {"name": "bad"}}, home, timeout=10)
+    finally:
+        stop.set()
+        t.join()
+    assert got == ["ok", "bad"]
+    assert not os.listdir(os.path.join(home, "spool", "done"))
+
+
+def test_a_spooled_call_with_no_wpkd_times_out_and_is_withdrawn(elsewhere, monkeypatch):
+    monkeypatch.setattr(spool, "POLL_S", 0.05)
+    with pytest.raises(spool.SpoolError, match="did not answer"):
+        spool.call("harvest", {"entry": {"name": "x"}}, elsewhere, timeout=0.3)
+    assert not spool._pending("harvest", elsewhere)
+
+
+def test_close_off_the_state_host_hands_the_harvest_to_wpkd(elsewhere, monkeypatch):
+    from work_packet import closeout
+    calls = []
+    monkeypatch.setattr(spool, "call", lambda kind, data, h=None, **kw: calls.append(kind))
+    closeout._harvest({"name": "p", "path": "/nowhere"}, elsewhere)
+    assert calls == ["harvest"]

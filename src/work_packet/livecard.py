@@ -84,6 +84,11 @@ def flush(h=None):
         dirs = sorted(_dirty)
         _dirty.clear()
     done = []
+    from . import registry
+    try:
+        local = registry.is_state_host(h)
+    except Exception:
+        local = True                    # a bad config is update_project's to report
     for d in dirs:
         try:
             e = _entry_of(d, h)
@@ -91,7 +96,14 @@ def flush(h=None):
             e = None
         if e is None or e["name"] in done:
             continue
-        update_project(e, h)
+        if local:
+            update_project(e, h)
+        else:                           # wpkd keeps it (spool.py)
+            from . import spool
+            try:
+                spool.put("keep", {"name": e["name"]}, h, key=spool.key_of(e["name"]))
+            except OSError:
+                log.warning("could not spool %s for wpkd", e["name"], exc_info=True)
         done.append(e["name"])
     return done
 

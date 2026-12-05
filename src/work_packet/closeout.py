@@ -512,6 +512,10 @@ def _stop(entry, res, by, h):
 
 def _harvest(entry, h):
     from . import history
+    if not registry.is_state_host(h):   # wpkd keeps it, and says when (spool.py)
+        from . import spool
+        spool.call("harvest", {"entry": entry}, h)
+        return
     proj = entry["path"]
     try:
         with open(layout.card_path(proj, entry["name"]), encoding="utf-8") as fp:

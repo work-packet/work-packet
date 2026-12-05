@@ -32,6 +32,18 @@ def state_dir(h=None):
     return _expand(v) if v else h
 
 
+def state_host(h=None):
+    """``[home] state_host``: the one host that opens the databases, or None."""
+    return (load_config_file(h).get("home") or {}).get("state_host")
+
+
+def is_state_host(h=None):
+    """True unless ``[home] state_host`` names another host. Elsewhere, writes go
+    to wpkd through ``spool``."""
+    want, me = state_host(h), socket.gethostname()
+    return not want or want in (me, me.split(".")[0])
+
+
 def check_state_db(path, h=None, wal=True, here=True):
     """Raise ConfigError unless this process may open the database at ``path``.
 
@@ -39,12 +51,10 @@ def check_state_db(path, h=None, wal=True, here=True):
     set, only that host opens it (another host would make its own copy, or
     share a WAL database over NFS). ``wal``: refuse a path on a network file
     system, where WAL corrupts the database silently."""
-    if here:
-        want = (load_config_file(h).get("home") or {}).get("state_host")
-        me = socket.gethostname()
-        if want and want not in (me, me.split(".")[0]):
-            raise ConfigError("wpk's databases are on %s ([home] state_host), not %s: "
-                              "run this on %s" % (want, me, want))
+    if here and not is_state_host(h):
+        want, me = state_host(h), socket.gethostname()
+        raise ConfigError("wpk's databases are on %s ([home] state_host), not %s: "
+                          "run this on %s" % (want, me, want))
     if wal and fsutil.on_network_fs(os.path.dirname(path)):
         raise ConfigError("%s is on a network file system, where SQLite's WAL mode is "
                           "unsafe: set [home] state_dir in config.toml (or $WPK_STATE_DIR) "

@@ -228,6 +228,11 @@ def call_model(prompt, home=None, budget=BUDGET_USD, timeout=TIMEOUT_S, model=No
 def _note_call(home, sid, purpose, facts):
     from . import ledger, registry
     try:
+        if not registry.is_state_host(home):   # wpkd writes it (spool.py)
+            from . import spool
+            spool.put("note", {"sid": sid, "purpose": purpose, "wpid": facts.get("wpid")},
+                      home)
+            return
         con = ledger.connect(home or registry.home())
         try:
             ledger.note_session(con, "claude", sid, how="model-call", source="model-call",

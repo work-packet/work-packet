@@ -35,6 +35,7 @@ class Runner:
         self._sessions = None
         self._deliver = None
         self._ledger = None
+        self._spooler = None
         self.watch_tick = watch_tick
         self._lease = None
         self.dispatcher = None
@@ -73,6 +74,9 @@ class Runner:
             self._deliver = threading.Thread(target=self._deliver_loop, name="wpk-deliver",
                                              daemon=True)
             self._deliver.start()
+            self._spooler = threading.Thread(target=self._spool_loop, name="wpk-spool",
+                                             daemon=True)
+            self._spooler.start()
             self._ledger = threading.Thread(target=self._ledger_loop, name="wpk-ledger",
                                             daemon=True)
             self._ledger.start()
@@ -88,7 +92,7 @@ class Runner:
         self.halt()
         if self._thread is not None:
             self._thread.join(timeout)
-        for t in (self._watcher, self._sessions, self._deliver, self._ledger):
+        for t in (self._watcher, self._sessions, self._deliver, self._ledger, self._spooler):
             if t is not None:
                 t.join(timeout)
         if self._lease is not None:
@@ -202,6 +206,19 @@ class Runner:
                 log.exception("token ledger pass failed")
             first = False
             self._stopping.wait(self.LEDGER_POLL_S)
+
+    SPOOL_POLL_S = 2
+
+    def _spool_loop(self):
+        """Database writes left by other hosts sharing this home (spool.py)."""
+        from .. import spool
+        while not self._stopping.is_set():
+            try:
+                if registry.is_state_host(self.home):
+                    spool.ingest(self.home)
+            except Exception:                  # noqa: BLE001  keep ingesting; say why
+                log.exception("spool pass failed")
+            self._stopping.wait(self.SPOOL_POLL_S)
 
     def _deliver_loop(self):
         """Packets with [deliver] that completed push their branch (or open their
