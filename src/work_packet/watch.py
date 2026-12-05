@@ -9,7 +9,6 @@ What it has seen is kept in ``$WPK_HOME/watch/<board>.<name>.json``; an issue
 already the origin of a registered project is never made again.
 """
 
-import fcntl
 import json
 import os
 import time
@@ -156,8 +155,7 @@ def update_state(w, h, change):
     """Apply ``change(state)`` under the watcher's lock (waiting for a poll)."""
     lock = state_path(w, h) + ".lock"
     os.makedirs(os.path.dirname(lock), exist_ok=True)
-    with open(lock, "w") as lf:
-        fcntl.flock(lf, fcntl.LOCK_EX)
+    with fsutil.FileLock(lock):
         s = load_state(w, h)
         change(s)
         _save_state(w, s, h)
@@ -210,12 +208,12 @@ def poll(w, h=None, dry_run=False, now=None):
            "cleared": [], "old": []}
     lock = state_path(w, h) + ".lock"
     os.makedirs(os.path.dirname(lock), exist_ok=True)
-    with open(lock, "w") as lf:
-        try:
-            fcntl.flock(lf, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            out["errors"].append("another poll of %s/%s is running" % (w["board"], w["name"]))
-            return out
+    try:
+        lk = fsutil.FileLock(lock, blocking=False)
+    except OSError:
+        out["errors"].append("another poll of %s/%s is running" % (w["board"], w["name"]))
+        return out
+    with lk:
         s = load_state(w, h)
         known = known_issues(h)
         source = _ci_fresh if w.get("on") == "ci" else _issue_fresh

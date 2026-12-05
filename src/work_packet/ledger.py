@@ -74,12 +74,14 @@ SOURCES = ("runner", "interactive", "model-call", "console", "studio")
 
 
 def db_path(home):
-    return os.path.join(home, "usage", "ledger.db")
+    from . import registry
+    return os.path.join(registry.state_dir(home), "usage", "ledger.db")
 
 
 def connect(home=None, path=None):
     from . import registry
-    path = path or db_path(home or registry.home())
+    registry.check_state_db(path or db_path(home), home, here=path is None)
+    path = path or db_path(home)
     os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
     con = sqlite3.connect(path, timeout=30)
     con.execute("PRAGMA journal_mode=WAL")
@@ -90,9 +92,11 @@ def connect(home=None, path=None):
 def reader(home):
     """A read-only connection to the ledger, or None when there is none yet. Page
     handlers read through this: a GET never writes (the collector does)."""
+    from . import registry
     path = db_path(home)
     if not os.path.isfile(path):
         return None
+    registry.check_state_db(path, home)
     try:
         return sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=30)
     except sqlite3.Error:

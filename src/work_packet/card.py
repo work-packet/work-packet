@@ -304,9 +304,7 @@ def append(path, *entries):
     Entries already there (same key) are skipped, so a repeated append is
     harmless. Returns the card as written.
     """
-    import fcntl
-    with open(_lock_path(path), "a") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    with fsutil.FileLock(_lock_path(path)):
         card = load(path)
         have = {e.key for e in card.entries}
         for e in entries:

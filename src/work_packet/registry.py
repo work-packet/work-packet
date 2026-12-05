@@ -2,6 +2,7 @@
 
 import copy
 import os
+import socket
 
 from . import clock, fsutil, layout, schema
 from .tomlio import load_toml, save_toml
@@ -19,6 +20,35 @@ class LookupFailed(Exception):
 def home():
     return os.path.abspath(os.environ.get("WPK_HOME") or
                            os.path.join(os.path.expanduser("~"), ".work-packet"))
+
+
+def state_dir(h=None):
+    """Where the SQLite databases live (``index.db``, ``usage/ledger.db``,
+    ``history/history.db``): ``$WPK_STATE_DIR``, else ``[home] state_dir``, else
+    the home itself. SQLite's WAL mode needs a local disk, so a home on NFS
+    shared by several hosts sets this to a directory on one host's disk."""
+    h = h or home()
+    v = os.environ.get("WPK_STATE_DIR") or (load_config_file(h).get("home") or {}).get("state_dir")
+    return _expand(v) if v else h
+
+
+def check_state_db(path, h=None, wal=True, here=True):
+    """Raise ConfigError unless this process may open the database at ``path``.
+
+    ``here``: the database is in ``state_dir``, so if ``[home] state_host`` is
+    set, only that host opens it (another host would make its own copy, or
+    share a WAL database over NFS). ``wal``: refuse a path on a network file
+    system, where WAL corrupts the database silently."""
+    if here:
+        want = (load_config_file(h).get("home") or {}).get("state_host")
+        me = socket.gethostname()
+        if want and want not in (me, me.split(".")[0]):
+            raise ConfigError("wpk's databases are on %s ([home] state_host), not %s: "
+                              "run this on %s" % (want, me, want))
+    if wal and fsutil.on_network_fs(os.path.dirname(path)):
+        raise ConfigError("%s is on a network file system, where SQLite's WAL mode is "
+                          "unsafe: set [home] state_dir in config.toml (or $WPK_STATE_DIR) "
+                          "to a directory on this host's own disk" % path)
 
 
 def projects_dir(h=None):

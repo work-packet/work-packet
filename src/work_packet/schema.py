@@ -1102,6 +1102,21 @@ def _validate_focus(d):
     return out
 
 
+def _validate_home(d):
+    """``[home]``: where the SQLite databases live and which host opens them
+    (docs/it-bringup-plan.md Phase 3.2)."""
+    t = d.get("home")
+    if t is None:
+        return []
+    if not isinstance(t, dict):
+        return [_err("home", "must be a table")]
+    out = _unknown(t, ("state_dir", "state_host"), "home")
+    for k in ("state_dir", "state_host"):
+        if k in t and not (isinstance(t[k], str) and t[k]):
+            out.append(_err("home." + k, "must be a non-empty string"))
+    return out
+
+
 def _validate_calendar(d):
     """``[calendar]``: a calendar feed for the brief and pushes (plan F3f)."""
     t = d.get("calendar")
@@ -1120,8 +1135,8 @@ def validate_config(d):
                                                 "console", "harnesses", "plugins", "site",
                                                 "studio", "plan", "focus", "notify", "calendar",
                                                 "desktop", "prices", "packets", "repo",
-                                                "skills", "dispatch")) \
-        + _validate_calendar(d) + _validate_limits(d) + _validate_profiles(d) \
+                                                "skills", "dispatch", "home")) \
+        + _validate_home(d) + _validate_calendar(d) + _validate_limits(d) + _validate_profiles(d) \
         + _validate_server(d) + _validate_ide(d) \
         + _validate_plan(d) + _validate_focus(d) + _validate_notify(d) \
         + _validate_console(d) + _validate_studio(d) + _validate_desktop(d) \

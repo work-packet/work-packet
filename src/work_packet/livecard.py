@@ -15,11 +15,12 @@ flush rebuilds from the whole journal.
 """
 
 import atexit
-import fcntl
 import hashlib
 import logging
 import os
 import threading
+
+from . import fsutil
 
 log = logging.getLogger(__name__)
 
@@ -56,9 +57,7 @@ def _lock(name, h=None):
     from . import registry
     d = os.path.join(h or registry.home(), "locks")
     os.makedirs(d, exist_ok=True)
-    fp = open(os.path.join(d, "keep-%s" % hashlib.sha1(name.encode()).hexdigest()[:16]), "a")
-    fcntl.flock(fp, fcntl.LOCK_EX)
-    return fp
+    return fsutil.FileLock(os.path.join(d, "keep-%s" % hashlib.sha1(name.encode()).hexdigest()[:16]))
 
 
 def update_project(entry, h=None):

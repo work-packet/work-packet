@@ -17,11 +17,13 @@ CREATE INDEX IF NOT EXISTS card_name ON card (name);
 
 def path(h=None):
     from . import registry
-    return os.path.join(h or registry.home(), "index.db")
+    return os.path.join(registry.state_dir(h), "index.db")
 
 
 def connect(h=None):
+    from . import registry
     p = path(h)
+    registry.check_state_db(p, h, wal=False)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     con = sqlite3.connect(p)
     con.executescript(_SCHEMA)

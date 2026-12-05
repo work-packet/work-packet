@@ -18,8 +18,10 @@ MODEL = "claude-haiku-4-5-20251001"
 
 @pytest.fixture(autouse=True)
 def _no_site_config(monkeypatch):
-    """No test reads the host's /etc/wpk/config.toml."""
+    """No test reads the host's /etc/wpk/config.toml, or puts its databases in
+    the host's ``$WPK_STATE_DIR``."""
     monkeypatch.setenv("WPK_SITE_CONFIG", "")
+    monkeypatch.delenv("WPK_STATE_DIR", raising=False)
 
 
 @pytest.fixture(autouse=True)

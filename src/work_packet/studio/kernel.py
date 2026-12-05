@@ -15,7 +15,6 @@ comes first starts the kernel. It exits by itself when idle
 closes.
 """
 
-import fcntl
 import hashlib
 import json
 import os
@@ -125,8 +124,7 @@ def ensure(folder, idle_s=1800.0):
     if alive(folder):
         return info(folder)
     os.makedirs(_sdir(folder), exist_ok=True)
-    with open(os.path.join(_sdir(folder), "kernel.lock"), "w") as lk:
-        fcntl.flock(lk, fcntl.LOCK_EX)
+    with fsutil.FileLock(os.path.join(_sdir(folder), "kernel.lock")):
         if alive(folder):
             return info(folder)
         stale = _ping(folder)

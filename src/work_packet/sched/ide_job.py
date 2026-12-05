@@ -28,8 +28,10 @@ import sys
 import tempfile
 import time
 
-LOCAL_ONLY_BAD = ("nfs", "nfs4", "autofs", "cifs", "smb3", "lustre", "gpfs", "beegfs", "ceph",
-                  "glusterfs", "afs", "9p")
+from .. import fsutil
+
+LOCAL_ONLY_BAD = fsutil.NETWORK_FS
+fstype = fsutil.fstype
 SOCK_MAX = 90                # AF_UNIX paths are limited to about 104 bytes
 
 
@@ -74,22 +76,6 @@ def collect(home, key, lid, server, every):
                 return
             time.sleep(every)
     threading.Thread(target=loop, name="wpk-ide-sessions", daemon=True).start()
-
-
-def fstype(path, mountinfo="/proc/self/mountinfo"):
-    """The file system type of the mount holding ``path`` ('' if unknown)."""
-    path = os.path.realpath(path)
-    best, kind = -1, ""
-    try:
-        with open(mountinfo) as f:
-            for line in f:
-                left, _, right = line.partition(" - ")
-                point = left.split()[4].replace("\\040", " ")
-                if (path == point or path.startswith(point.rstrip("/") + "/")) and len(point) > best:
-                    best, kind = len(point), right.split()[0]
-    except (OSError, IndexError):
-        return ""
-    return kind
 
 
 def local_dir(environ=None, mountinfo="/proc/self/mountinfo"):
@@ -233,10 +219,8 @@ def main(argv):
 
     def started(cmd):
         """Start the server; with ``--launch``, tell the launch and watch its sessions."""
-        env = None
-        if lid:
-            from .. import ide_launch
-            env = dict(os.environ, **ide_launch.env(lid, key))
+        from .. import ide_launch
+        env = ide_launch.server_env(lid, key)
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
         if lid:
             try:

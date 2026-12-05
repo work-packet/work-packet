@@ -63,6 +63,8 @@ All keys are optional. Unknown keys are errors.
 | `carry_ttl` | duration | `55m` | longest gap after which a session is carried over |
 | `carry_factor` | number > 1 | 4 | start fresh once a carried session's context reaches this multiple of its base |
 | `[profiles.<name>]` | table | built-ins | extra profiles, checked before the built-in ones (harness.md §4) |
+| `[home] state_dir` | path | the home | where `index.db`, `usage/ledger.db` and `history/history.db` live; `$WPK_STATE_DIR` wins over it. SQLite's WAL mode is unsafe on NFS, so a home on NFS sets this to a directory on one host's own disk; a WAL database on a network file system is refused |
+| `[home] state_host` | string | none | the only host that opens those databases; on any other, opening one is an error (it would make its own copy) |
 
 `step_context_tokens` and `carry_factor` may also come from the step's
 profile; a value written in `config.toml` or `project.toml` wins over it.

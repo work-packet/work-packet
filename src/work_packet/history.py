@@ -87,10 +87,13 @@ def root(h=None):
 
 
 def db_path(h=None):
-    return os.path.join(root(h), "history.db")
+    from . import registry
+    return os.path.join(registry.state_dir(h), "history", "history.db")
 
 
 def connect(h=None, path=None):
+    from . import registry
+    registry.check_state_db(path or db_path(h), h, here=path is None)
     path = path or db_path(h)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     con = sqlite3.connect(path)

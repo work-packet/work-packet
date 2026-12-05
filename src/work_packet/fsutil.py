@@ -1,6 +1,7 @@
 """Filesystem helpers that make writes durable and renames atomic."""
 
 import collections
+import fcntl
 import json
 import os
 import pickle
@@ -120,3 +121,81 @@ def _load_json(path):
 def load_json(path):
     """``json.load`` of ``path``, through ``cached``. Raises as ``json.load`` does."""
     return cached(path, _load_json, "json")
+
+
+# --- locks and file systems ------------------------------------------------------
+
+NETWORK_FS = ("nfs", "nfs4", "autofs", "cifs", "smb3", "lustre", "gpfs", "beegfs", "ceph",
+              "glusterfs", "afs", "9p")
+
+_thread_locks = {}
+_thread_locks_lock = threading.Lock()
+
+
+def _thread_lock(path):
+    key = os.path.realpath(path)
+    with _thread_locks_lock:
+        return _thread_locks.setdefault(key, threading.Lock())
+
+
+class FileLock:
+    """An exclusive lock on the file at ``path`` (made if missing) that holds
+    across hosts and across threads.
+
+    ``flock`` alone is not enough on NFS: the client turns it into a POSIX lock,
+    which belongs to the whole process. A second thread then gets the lock at
+    once, and its ``close()`` drops the first thread's. So a per-path thread lock
+    is taken first and released only after the file is closed. Not re-entrant.
+    With ``blocking=False`` a held lock raises ``BlockingIOError``."""
+
+    def __init__(self, path, blocking=True):
+        self._t = _thread_lock(path)
+        if not self._t.acquire(blocking):
+            raise BlockingIOError("%s is locked" % path)
+        self.fp = None
+        try:
+            self.fp = open(path, "a")
+            fcntl.flock(self.fp, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self):
+        if self._t is None:
+            return
+        if self.fp is not None:
+            self.fp.close()
+            self.fp = None
+        self._t, t = None, self._t
+        t.release()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+
+def fstype(path, mountinfo="/proc/self/mountinfo"):
+    """The file system type of the mount holding ``path`` ('' if unknown)."""
+    path = os.path.realpath(path)
+    best, kind = -1, ""
+    try:
+        with open(mountinfo) as f:
+            for line in f:
+                left, _, right = line.partition(" - ")
+                point = left.split()[4].replace("\\040", " ")
+                if (path == point or path.startswith(point.rstrip("/") + "/")) and len(point) > best:
+                    best, kind = len(point), right.split()[0]
+    except (OSError, IndexError):
+        return ""
+    return kind
+
+
+def on_network_fs(path, mountinfo="/proc/self/mountinfo"):
+    """True if ``path`` (or, while it does not exist, its nearest parent that
+    does) is on a network file system."""
+    p = os.path.abspath(path)
+    while not os.path.exists(p) and os.path.dirname(p) != p:
+        p = os.path.dirname(p)
+    return fstype(p, mountinfo) in NETWORK_FS
