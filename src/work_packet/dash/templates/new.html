@@ -6,7 +6,15 @@
 <nav class="tabs" style="margin-bottom:10px">
   {% for s in starters %}<a class="{{ 'on' if s.name == starter.name }}" href="/new?starter={{ s.name }}{% if values.board %}&amp;board={{ values.board|urlencode }}{% endif %}">{{ s.title }}</a>{% endfor %}
 </nav>
-<p class="muted" style="max-width:640px">{{ starter.help }}</p>
+{#- Task templates offered on this board (docs/dash-tasks.md §3.1): each one a starter. -#}
+{% if templates or templates_broken %}
+<nav class="tabs tpl-row" style="margin-bottom:10px" aria-label="Templates">
+  <span class="muted" style="font-size:12.5px;align-self:center">Templates</span>
+  {% for t in templates %}<a class="{{ 'on' if template and t.name == template.name }}" href="/new?template={{ t.name|urlencode }}{% if values.board %}&amp;board={{ values.board|urlencode }}{% endif %}" title="{{ t.name }}{% if t.key_params() %} [asks: {{ t.key_params()|join(', ') }}]{% endif %}">{{ t.title }}{% if t.scope == "package" %} <span class="tsrc">package {{ t.owner }}</span>{% elif t.scope == "board" %} <span class="tsrc">board</span>{% endif %}</a>{% endfor %}
+</nav>
+{% for e in templates_broken %}<p class="muted" style="font-size:12px">Template did not load: {{ e }}</p>{% endfor %}
+{% endif %}
+<p class="muted" style="max-width:640px">{% if template %}<b>{{ template.title }}</b> <span class="muted">(template {{ template.name }}, {{ "package " ~ template.owner if template.scope == "package" else template.scope }})</span>{% if starter.help %}: {% endif %}{% endif %}{{ starter.help }}</p>
 {% if error %}<p class="flash bad" style="max-width:640px">{{ error }}</p>{% endif %}
 {% for n, e in broken.items() %}<p class="muted" style="font-size:12px">Starter {{ n }} did not load: {{ e }}</p>{% endfor %}
 {% if preview %}
@@ -48,7 +56,7 @@
   <input type="hidden" name="csrf" value="{{ csrf or '' }}">
   <input type="hidden" name="starter" value="{{ starter.name }}">
   {% for f in fields %}
-  <label for="f-{{ f.key }}">{{ f.label }}</label>
+  <label for="f-{{ f.key }}">{{ f.label }}{% if f.required %} <span class="muted" title="required">*</span>{% endif %}</label>
   {% if f.kind == "textarea" %}
   <textarea id="f-{{ f.key }}" name="{{ f.key }}" rows="5" style="width:100%;font:inherit" placeholder="{{ f.placeholder }}">{{ values.get(f.key, '') }}</textarea>
   {% elif f.kind == "project" %}
@@ -58,6 +66,18 @@
     {% for p in projects %}<option value="{{ p.name }}" {{ "selected" if values.get(f.key) == p.name }}>{{ p.name }}</option>{% endfor %}
   </select>
   {% else %}<p class="muted">no projects yet</p>{% endif %}
+  {% elif f.kind == "bool" %}
+  {%- set v = values.get(f.key) -%}
+  {%- set on = (v|string|lower in ("1", "true", "yes", "on", "y")) if v is not none else (f.default is sameas true or f.default|string|lower in ("1", "true", "yes", "on", "y")) -%}
+  <input type="checkbox" id="f-{{ f.key }}" name="{{ f.key }}" value="yes" {{ "checked" if on }}>
+  <input type="hidden" name="{{ f.key }}" value="no">
+  {% elif f.kind == "choice" %}
+  <select id="f-{{ f.key }}" name="{{ f.key }}" style="font:inherit;padding:4px;display:block" {{ "required" if f.required }}>
+    {% if f.required %}<option value="">pick one</option>{% elif f.default is not none %}<option value="">{{ f.default }} (the default)</option>{% endif %}
+    {% for c in f.choices %}<option value="{{ c }}" {{ "selected" if values.get(f.key) == c }}>{{ c }}</option>{% endfor %}
+  </select>
+  {% elif f.kind == "int" %}
+  <input type="text" inputmode="numeric" id="f-{{ f.key }}" name="{{ f.key }}" value="{{ values.get(f.key, '') }}" placeholder="{{ f.placeholder }}" {{ "required" if f.required }}>
   {% elif f.kind in ("repo", "issue") %}
   <input type="text" id="f-{{ f.key }}" name="{{ f.key }}" value="{{ values.get(f.key, '') }}" placeholder="{{ f.placeholder }}" list="dl-{{ f.key }}" data-search="{{ f.key }}" autocomplete="off" {{ "required" if f.required }}>
   <datalist id="dl-{{ f.key }}"></datalist>
@@ -97,6 +117,8 @@
   <p class="nj-links muted" style="font-size:12px"><a class="nj-loglink" href="#">the whole log</a></p>
 </div>
 <style>
+.tpl-row { flex-wrap: wrap; gap: 4px 8px; }
+.tpl-row .tsrc { font-size: 11px; padding: 0 5px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
 #new-job { margin-top: 12px; }
 #new-job .nj-head { display: flex; gap: 8px; align-items: baseline; margin-bottom: 6px; }
 #new-job .nj-clock { margin-left: auto; font-variant-numeric: tabular-nums; font-size: 12px; }

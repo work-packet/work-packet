@@ -14,6 +14,20 @@
   var form = document.getElementById("new-form");
   if (!form) return;
   var starter = form.getAttribute("data-starter");
+  // Templates are the board's (docs/dash-tasks.md §3.1): another board, another list.
+  var board = document.getElementById("board");
+  if (board) {
+    board.addEventListener("change", function () {
+      var q = new URLSearchParams();       // what you typed comes along
+      [].forEach.call(form.elements, function (el) {
+        if (!el.name || el.type === "submit" || el.type === "hidden") return;
+        if (el.type === "checkbox") q.set(el.name, el.checked ? "yes" : "no");
+        else if (el.value) q.set(el.name, el.value);
+      });
+      q.set("starter", starter);
+      location.href = "/new?" + q.toString();
+    });
+  }
   [].forEach.call(form.querySelectorAll("[data-search]"), function (inp) {
     var key = inp.getAttribute("data-search"), dl = document.getElementById("dl-" + key);
     var timer = null, last = null;

@@ -88,3 +88,14 @@ expect, then `make` it into `tmp_path`.
 
 A script that already knows what to make can skip the starter and write the
 recipe itself: `wpk start --recipe recipe.json`, or `-` for stdin.
+
+## Without code: a task template
+
+If the new path is an existing starter with some values filled in, a prompt
+and a few inputs, a *task template* (`<name>.wpt.md`, docs/prompt-intake.md §4)
+needs no Python: YAML front matter names the starter, the parameters to ask
+and the recipe values, and the Markdown body is the objective. Templates go
+in `$WPK_HOME/templates/`, a board's `templates/`, or a package's
+`work_packet.templates` entry point (docs/sites.md §1.7). They show up in
+`wpk start <template>` and in the dashboard's New packet page, in the
+**Templates** row under the starters (docs/dash-tasks.md §3.1).

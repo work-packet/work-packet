@@ -2388,7 +2388,9 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         # With a packet directory set, an empty dir means "the board's" (folder_of).
         if registry.packet_dir(vals.get("board"), None, home) is None:
             vals.setdefault("dir", base)
-        st = starters.get(starter)
+        st = starters.get(starter) if isinstance(starter, str) else starter
+        board = vals.get("board") or registry.DEFAULT_BOARD
+        tpls, tbroken = templates_of(board)
         return render(request, "new.html", status=status, projects=es, model=cfg["model"],
                       boards=[b["name"] for b in registry.boards(home)],
                       harness=cfg["harness"], choices=data.model_choices(home),
@@ -2396,29 +2398,60 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                       fields=st.all_fields(), values=vals, preview=preview,
                       recipe=starters.dumps(recipe) if recipe else "", error=error,
                       broken=starters.broken(), job=job,
+                      templates=tpls, templates_broken=tbroken,
+                      template=getattr(st, "t", None),
                       clone=(recipe or {}).get("clone"), clone_tools=starters.CLONE_TOOLS,
                       clone_tool=cfg.get("clone_tool") or "ivpm")
 
+    def templates_of(board):
+        """The task templates offered on ``board``, and the broken files (docs/dash-tasks.md
+        §3.1): ``([Template], [str])``. A failure lists, it does not break the page."""
+        from .. import templates
+        try:
+            ts, broken = templates.scan(board, home)
+        except Exception as ex:          # noqa: BLE001  New packet must still work
+            return [], [str(ex)]
+        return ts, [str(e) for e in broken]
+
     def _starter_of(vals):
+        """The starter ``vals`` names: ``template=<name>`` or ``starter=template:<name>``
+        is that task template on the form's board, offered as a starter (StartError if
+        there is none); else a starter by name, ``folder`` if unknown."""
         from .. import starters
-        n = vals.get("starter") or ("clone" if vals.get("clone") else "folder")
-        return n if n in starters.names() else "folder"
+        from ..starters import template
+        n = vals.pop("template", "")
+        n = template.PREFIX + n if n else vals.get("starter") or ""
+        if n.startswith(template.PREFIX):
+            vals["starter"] = n
+            return template.starter_of(n, vals.get("board") or None, home)
+        n = n or ("clone" if vals.get("clone") else "folder")
+        return starters.get(n if n in starters.names() else "folder")
 
     async def new_form(request):
+        from .. import starters
         q = dict(request.query_params)
         q.pop("msg", None), q.pop("ok", None)
         job = jobs.get(q.pop("job", ""))      # a Create still going (or just gone): its panel
-        return new_page(request, _starter_of(q), q, job=job)
+        try:
+            st = _starter_of(q)
+        except starters.StartError as ex:
+            q.pop("starter", None)
+            return new_page(request, "folder", q, error=str(ex), job=job, status=404)
+        return new_page(request, st, q, job=job)
 
     async def new_search(request):
         from .. import starters
         q = dict(request.query_params)
         try:
-            st = starters.get(q.pop("starter", ""))
+            st = _starter_of(q)
+            q.pop("starter", None)
             got = await run_in_threadpool(st.search, q.pop("field", ""), q.pop("q", ""), q, home)
         except starters.StartError as ex:
             return JSONResponse({"error": str(ex)}, status_code=400)
         return JSONResponse({"choices": got})
+
+    def bg_of(request):
+        return "application/json" in request.headers.get("accept", "")   # new.js: a job
 
     async def new_create(request):
         """New task (docs/starters-v1.md): a starter's values, previewed, then made."""
@@ -2426,7 +2459,13 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         f = await form(request)
         vals = {k: v[0] for k, v in f.items() if k != "csrf"}
         action = vals.pop("action", "create")
-        starter = _starter_of(vals)
+        try:
+            starter = _starter_of(vals)
+        except starters.StartError as ex:
+            if bg_of(request):
+                return JSONResponse({"error": str(ex)}, status_code=400)
+            vals.pop("starter", None)
+            return new_page(request, "folder", vals, error=str(ex), status=400)
         # How to start (docs/collaboration.md W1): ide, studio, handoff or none.
         # ``go=1`` is the old form's "hand it to the runner at once".
         start = vals.pop("start", "") or ("handoff" if vals.pop("go", "") == "1" else "none")
@@ -2439,7 +2478,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         go = start == "handoff"
         rtext = vals.pop("recipe", "")
         tool = vals.pop("clone_tool", "")
-        bg = "application/json" in request.headers.get("accept", "")   # new.js: a job
+        bg = bg_of(request)
 
         def recipe_of():
             if rtext:                 # the previewed recipe, with your edits
@@ -2463,6 +2502,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             r = await run_in_threadpool(recipe_of)
             if action == "preview":
                 lines = await run_in_threadpool(starters.preview, r, home)
+                lines += starter.notes() if hasattr(starter, "notes") else []
                 return new_page(request, starter, dict(vals, name=r["name"],
                                                        objective=r.get("objective", "")),
                                 preview=lines, recipe=r)
@@ -2478,7 +2518,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             if action == "preview" or rtext:
                 return new_page(request, starter, vals, error=str(ex))
             q = urllib.parse.urlencode({"msg": str(ex), "ok": "0", "name": vals.get("name", ""),
-                                        "starter": starter})
+                                        "starter": starter.name,
+                                        "board": vals.get("board", "")})
             return RedirectResponse("/new?" + q, status_code=303)
         return RedirectResponse(made(plan, start), status_code=303)
 

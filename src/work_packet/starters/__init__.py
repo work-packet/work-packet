@@ -28,11 +28,15 @@ class StartError(Exception):
 
 
 class Field:
-    """One thing a starter asks for. ``kind``: text, textarea, repo, issue, project."""
+    """One thing a starter asks for. ``kind``: text, textarea, repo, issue, project;
+    a template's parameter may also be int, bool (``default``: checked) or choice
+    (``choices``)."""
 
-    def __init__(self, key, label, kind="text", required=False, help="", placeholder=""):
+    def __init__(self, key, label, kind="text", required=False, help="", placeholder="",
+                 choices=(), default=None):
         self.key, self.label, self.kind = key, label, kind
         self.required, self.help, self.placeholder = required, help, placeholder
+        self.choices, self.default = tuple(choices), default
 
     def as_dict(self):
         return dict(self.__dict__)

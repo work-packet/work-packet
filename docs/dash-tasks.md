@@ -73,6 +73,44 @@ Creating it redirects to the project's **Compose** page. Nothing else is
 asked up front: the rest is in Compose, where the checks show what is
 still missing.
 
+### 3.1 Task templates on New packet
+
+Under the starter tabs, a **Templates** row lists the task templates offered
+on the form's board (docs/prompt-intake.md §4): `templates.scan(board)`, a
+board's own over the global ones by name, packaged ones below both. Each link
+shows the template's title, a badge for where it comes from (`board`,
+`package <plugin>`; none for a global one) and its key parameters as a
+tooltip (`[asks: …]`). Broken template files are listed under the row, like
+starters that did not load; the page still works. The row is hidden when the
+board has none, and choosing another board reloads the page with what was
+typed, since templates are the board's.
+
+A template is offered *as a starter* (`starters/template.py`,
+`TemplateStarter`): `/new?template=<name>` (or `starter=template:<name>`)
+resolves, in every New handler (`_starter_of`), to a starter whose fields are
+the template's parameters and whose `recipe()` is `templates.recipe`, the same
+as `wpk start <template>`. So preview, the editable objective, search, the
+background Create job and `starters.make` are unchanged. The hidden `starter`
+input carries `template:<name>` through preview and Create.
+
+- **Fields.** One per parameter, by kind: `text`, `textarea`, `repo`/`issue`
+  (searched), `project`; `int` a numeric text box; `bool` a checkbox (with a
+  hidden `no`, so unticking beats a `true` default); `choice` a select, its
+  default first. Required parameters (required, no default) are marked `*`.
+  A default is shown as the placeholder, not filled in, since it may use
+  earlier parameters (`wpk/onboard-{{ ip }}`) and is rendered with the recipe.
+  Name, directory, objective and "copy the setup of" stay around them; an
+  empty objective is the template's rendered prompt, and what you type wins.
+- **Search.** By kind, not name: a `repo` parameter offers what the clone
+  starter does (`@repos`, then the forges); an `issue` parameter the issue
+  starter's, in the first `repo` parameter given.
+- **Hold.** As for any starter, "How do you want to start?" decides it: only
+  "Hand to runner" hands it over, whatever the template's `hold:`.
+- **Setup.** A template's `setup.run` is named in the preview with "wpk does
+  not run them yet (T5)", as `wpk start` says.
+- **Origin.** `[origin] template = <name>`; `kind` stays the starter's
+  (`repo`, `folder`, …), as from the CLI.
+
 ## 4. Compose
 
 `/p/<project>/compose` for the root packet (and `/p/<project>/<wpid>/compose`
@@ -453,3 +491,11 @@ left a pty running for 30 minutes. Now the pane shows "Open shell" and a
 line saying no shell is running; the terminal is made and a shell started
 only on "Open shell", "+ shell" or "Type it". Shells already open still
 reattach on load. Failures are still written into the terminal.
+
+### 2026-12-05: task templates on New packet
+
+New packet lists the board's task templates in a Templates row under the
+starters (§3.1); a template is offered as a starter (`starters/template.py`),
+so preview, search and the background Create job need no change. Fields for
+`bool` (checkbox), `choice` (select) and `int` are new to the form. Tests:
+`tests/test_dash_templates.py`.
