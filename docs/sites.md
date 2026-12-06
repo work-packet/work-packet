@@ -18,6 +18,7 @@ The groups are `work_packet.plugins.GROUPS`:
 |---|---|---|
 | `work_packet.harnesses` | a harness adapter (a `Harness` subclass) | harness.md §7 "Writing a harness" |
 | `work_packet.starters` | a New-task starter | writing-a-starter.md |
+| `work_packet.templates` | task templates (`*.wpt.md`) | §1.7 |
 | `work_packet.cli` | a `wpk <group> <cmd>` command group | §1.1 |
 | `work_packet.credentials` | a credential kind (renew command) | §1.2 |
 | `work_packet.step_hooks` | code around each harness run | §1.3 |
@@ -30,7 +31,8 @@ The groups are `work_packet.plugins.GROUPS`:
 An entry point's value may be a class (made once, with no arguments) or an
 instance. Names must not clash with built-ins (a harness called `claude`, a
 backend called `lsf`, a command group called `check`); a clash is refused
-and shown in `wpk doctor`.
+and shown in `wpk doctor`. `work_packet.templates` is the exception: its
+value is a function (§1.7).
 
 ### 1.1 Command groups (`work_packet.cli`)
 
@@ -211,6 +213,26 @@ Guard (Host check, CSRF on POST); the CSP is unchanged, so panels carry no
 scripts. A failing panel shows its error in place. Panels are not shown on
 the empty-home welcome page.
 
+### 1.7 Task templates (`work_packet.templates`)
+
+A package can ship task templates (`<name>.wpt.md`, docs/prompt-intake.md §4)
+the way it ships agent skills. The entry point is a function with no
+arguments that returns the directories holding them, as absolute paths (one
+path is also accepted). Like `agent.skills`, it must be cheap and have no side
+effects.
+
+```toml
+[project.entry-points."work_packet.templates"]
+acme = "acme_wpk.templates:get_template_dirs"
+```
+
+Packaged templates rank below `$WPK_HOME/templates/` and a board's
+`templates/`: one there with the same name wins, so you change a packaged
+template by copying it, never by editing the installed file. `wpk template
+list` marks them `(package <plugin>)`, and `wpk template check` checks them
+with the rest. A function that raises is listed as a broken template; one
+that does not load is shown in `wpk doctor`, like any plugin.
+
 ## 2. Turning plugins on and off
 
 ```toml
@@ -337,6 +359,9 @@ farm = "acme_wpk.farm:Farm"
 
 [project.entry-points."work_packet.harnesses"]
 acme-agent = "acme_wpk.agent:AcmeAgent"
+
+[project.entry-points."work_packet.templates"]
+acme = "acme_wpk.templates:get_template_dirs"
 ```
 
 Install it into the same environment as `wpk`, then run `wpk doctor`: each
