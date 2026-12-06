@@ -225,6 +225,35 @@ def agents_under(pid, kids=None):
     return sum(1 for p in subtree(pid, kids)[1:] if is_agent(_argv(p)))
 
 
+def last_output(pid):
+    """When ``pid``'s terminal was last written to (its pty's mtime, as ``w``
+    reads idle time), or None when it writes to no terminal."""
+    for fd in (1, 2, 0):
+        try:
+            tty = os.readlink("/proc/%d/fd/%d" % (pid, fd))
+        except OSError:
+            continue
+        if tty.startswith("/dev/pts/"):
+            try:
+                return os.stat(tty).st_mtime
+            except OSError:
+                return None
+    return None
+
+
+def agents_active(pid, since, kids=None):
+    """How many agents under ``pid`` wrote to their terminal at ``since`` (epoch
+    seconds) or later. An agent at its prompt writes nothing; one with no
+    terminal to read counts as active."""
+    kids = _children() if kids is None else kids
+    n = 0
+    for p in subtree(pid, kids)[1:]:
+        if is_agent(_argv(p)):
+            t = last_output(p)
+            n += t is None or t >= since
+    return n
+
+
 def end_server(key, pid):
     """End stranded server ``pid`` of desk ``key`` and the agents under it.
     False when ``pid`` is not one of that desk's servers."""

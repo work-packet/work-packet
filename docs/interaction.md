@@ -232,7 +232,7 @@ runner leaves it alone. Built in docs/studio-plan.md P0.1–P0.3.
 - **The studio's agent** runs with a step's command line (the project's
   tools and Bash allowlist, the step's hooks, `acceptEdits`), in the
   packet folder, only for the person who took the packet. The path hook
-  refuses its edits of `.work-packet/` (`WPK_PROTECT`).
+  refuses its edits of `.wpk/` (`WPK_PROTECT`).
 
 v1 uses `PAUSED` for the take; long-running.md's `HELD` state can replace it
 later without changing the studio.

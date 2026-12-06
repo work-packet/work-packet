@@ -140,7 +140,7 @@ The chronicle is what makes good answers cheap. Questions about *why*, or about 
 
 ### 2.5 "Since you were last here"
 
-Each viewer gets their own marker, kept **outside the packet** at `~/.work-packet/seen/<packet-id>.json`. Several people can look at the same packet, and looking at it shouldn't count as changing it. The marker is updated when you open the packet page or run `wpk show`/`wpk brief`.
+Each viewer gets their own marker, kept **outside the packet** at `~/.wpk/seen/<packet-id>.json`. Several people can look at the same packet, and looking at it shouldn't count as changing it. The marker is updated when you open the packet page or run `wpk show`/`wpk brief`.
 
 The digest and the dashboard then show a **delta** since that marker:
 
@@ -187,6 +187,6 @@ O0 alone covers most of the "I'm back after two weeks" case, at no cost. O1 is w
 Resolved on 2026-10-27:
 
 1. **Visibility of `owner/plan.md`:** the default is `plan`. The agent sees `owner/plan.md` as advisory intent; `owner/notes.md` stays private.
-2. **Where seen markers live:** per viewer, under `~/.work-packet/seen/`. They are not stored in the packet and don't move on a hand-off.
+2. **Where seen markers live:** per viewer, under `~/.wpk/seen/`. They are not stored in the packet and don't move on a hand-off.
 3. **Chronicle:** on by default. It can be turned off per project.
 4. **Saved asks:** shared by default, in the packet-level `asks/`. `--private` keeps one in `owner/asks/`.

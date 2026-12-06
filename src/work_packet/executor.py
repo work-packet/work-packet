@@ -770,6 +770,9 @@ TIME_WARN = 0.7             # ctxhook warns when this much of step_timeout has g
 
 def _model(pkt, st, h, spec, env, sd, lease, text, timeout_s, append=False):
     lease.start_refresher()
+    if spec.resume_same or spec.resume_from:      # its sessions, after .work-packet -> .wpk
+        from . import rename
+        rename.session_dir_for(os.path.abspath(pkt.path), env)
     try:
         return model.run(h.command(spec), text, pkt.path, env, timeout_s,
                          os.path.join(sd, "transcript.jsonl"), os.path.join(sd, "stderr.log"),
@@ -984,6 +987,9 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
                         project_dir=project_of(pkt.path), cwd=pkt.path)
     hooks = hookmod.Hooks(sd, meta["wpid"], n, a, h.name, meta["model"], env)
     hooks.start()       # after the harness env, so a hook can point the run elsewhere
+    # DFM events go through this runner, not straight to wpkd (docs/dfm-relay-plan.md)
+    from . import dfmrelay
+    relay = dfmrelay.start(registry.home(), sd, meta["wpid"], n, a, run_no, env)
     try:
         run = functools.partial(_model, pkt, st, h, spec, env, sd, lease)
         res = run(text, st.step_timeout_s)
@@ -1031,6 +1037,8 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
             why, mm = _check(pkt, st, snap, res)
     finally:
         hooks.stop()
+        if relay is not None:
+            relay.stop()
     if why is not None and res.limit_hit():
         return _limited(pkt, st, n, a, res, prof)
     if why is not None and res.auth_hit():

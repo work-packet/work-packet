@@ -43,7 +43,7 @@ is to translate, not to decide for them.
 ## Don't change the work
 
 Read anything, but don't edit the packet's files: not `work/`, not
-`state/`, not `.work-packet/`. The runner does the work once it has the
+`state/`, not `.wpk/`. The runner does the work once it has the
 answers. If a redesign needs writing down, it goes in the note below.
 
 ## Finishing

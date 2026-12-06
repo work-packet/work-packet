@@ -84,7 +84,7 @@ def split(path):
 
 def file_for(root, rest):
     """The file under ``root`` that ``rest`` names, following no link out of
-    it and into no dot-directory (``.work-packet``, ``.git``, ``.studio``); a
+    it and into no dot-directory (``.wpk``, ``.git``, ``.studio``); a
     directory gives its ``index.html``. None if there is none."""
     rest = rest or "index.html"
     if "\0" in rest or any(p.startswith(".") for p in rest.split("/") if p):

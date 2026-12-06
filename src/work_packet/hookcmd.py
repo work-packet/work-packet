@@ -41,7 +41,8 @@ def _ts(t):
 
 
 def _log(msg):
-    home = os.environ.get("WPK_HOME") or os.path.expanduser("~/.work-packet")
+    from . import registry
+    home = registry.home()
     try:
         d = os.path.join(home, "logs")
         os.makedirs(d, exist_ok=True)

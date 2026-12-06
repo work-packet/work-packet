@@ -93,10 +93,10 @@ def test_where():
 
 def test_find_project(tmp_path):
     folder = tmp_path / "pkt"
-    (folder / ".work-packet").mkdir(parents=True)
-    (folder / ".work-packet" / "project.toml").write_text("name = 'p'\n")
+    (folder / ".wpk").mkdir(parents=True)
+    (folder / ".wpk" / "project.toml").write_text("name = 'p'\n")
     (folder / "src" / "deep").mkdir(parents=True)
-    assert presence.find_project(str(folder / "src" / "deep")) == str(folder / ".work-packet")
+    assert presence.find_project(str(folder / "src" / "deep")) == str(folder / ".wpk")
     legacy = tmp_path / "old"
     (legacy / "packets" / "w" / "work" / "repo").mkdir(parents=True)
     (legacy / "project.toml").write_text("name = 'o'\n")
@@ -141,7 +141,7 @@ def test_a_resume_while_present_counts_as_a_go_ahead(tmp_path):
 
 def _packet_folder(tmp_path):
     folder = tmp_path / "pkt"
-    proj = folder / ".work-packet"
+    proj = folder / ".wpk"
     os.makedirs(proj / "presence")
     (folder / "src").mkdir()
     return str(folder), str(proj)
@@ -172,7 +172,7 @@ def test_edits_skip_the_boards_own_files(tmp_path):
     j = _journal(tmp_path)
     os.utime(j, (T - 900, T - 900))
     for rel in ("p.wp.md", ".git/index", ".vscode/packet.code-workspace",
-                ".claude/settings.local.json", ".work-packet/presence/x.json",
+                ".claude/settings.local.json", ".wpk/presence/x.json",
                 "node_modules/m/i.js"):
         p = os.path.join(folder, rel)
         os.makedirs(os.path.dirname(p), exist_ok=True)

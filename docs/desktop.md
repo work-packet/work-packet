@@ -197,7 +197,7 @@ VS Code), to apps started from `[desktop.apps]`, and to runner steps when
 `steps = true`.
 
 ```toml
-# /etc/wpk/config.toml (site)        or ~/.work-packet/config.toml (user)
+# /etc/wpk/config.toml (site)        or ~/.wpk/config.toml (user)
 [desktop]
 enabled = true
 unset = ["SSH_ASKPASS"]              # removed from the environment

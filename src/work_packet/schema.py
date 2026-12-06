@@ -82,6 +82,8 @@ SERVER_DEFAULTS = {                   # server.md §6
     "tls_cert": "",                    # tls = "files": your own certificate and key
     "tls_key": "",
     "session_days": 30,                # auth = "unix": how long a sign-in lasts
+    "channel": True,                   # steps on any host send DFM events here (docs/dfm-relay-plan.md)
+    "channel_port": 0,                 # its TCP port; 0: any free one
 }
 IDE_DEFAULTS = {                      # docs/vscode-plan.md §6
     "desktop": False,                  # vscode:// buttons (opt in)
@@ -639,9 +641,12 @@ def _validate_server(d):
     port = t.get("port", 7878)
     if not (isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536):
         out.append(_err("server.port", "must be a port number"))
-    for k in ("loopback", "tailnet", "run"):
+    for k in ("loopback", "tailnet", "run", "channel"):
         if k in t and not isinstance(t[k], bool):
             out.append(_err("server." + k, "must be true or false"))
+    cport = t.get("channel_port", 0)
+    if not (isinstance(cport, int) and not isinstance(cport, bool) and 0 <= cport < 65536):
+        out.append(_err("server.channel_port", "must be a port number, or 0 for any"))
     if t.get("auth", "tailscale") not in SERVER_AUTH:
         out.append(_err("server.auth", "must be one of %s (token and pam are not built yet)"
                         % ", ".join(SERVER_AUTH)))

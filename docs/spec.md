@@ -22,10 +22,10 @@ expression is resolved (§5) or a time is shown to a person.
 
 ## 2. Runner home
 
-`~/.work-packet/`, or `$WPK_HOME`.
+`~/.wpk/`, or `$WPK_HOME`.
 
 ```
-~/.work-packet/
+~/.wpk/
   config.toml           global defaults (§2.1)
   projects/<name>.toml  registry: one file per project (§2.2)
   projects/.<name>.lock held while the entry is rewritten (§2.2)

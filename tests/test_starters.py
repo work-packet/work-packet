@@ -108,7 +108,7 @@ def test_clone_a_path(home, source, tmp_path):
     assert r["name"] == "dv-solve" and r["hold"]
     plan = starters.make(r)
     folder = tmp_path / "t" / "dv-solve"
-    assert plan.path == str(folder / ".work-packet")
+    assert plan.path == str(folder / ".wpk")
     assert git(folder, "symbolic-ref", "--short", "HEAD") == "try-it"
     assert git(folder, "status", "--porcelain") == ""
     assert project.load_project(plan.path)["origin"] == {"made": "new"}   # wpk cloned it

@@ -11,9 +11,9 @@ else (``…/solver-research/solver-research`` → ``…/solver-research``), else
 the project directory itself. Then:
 
 - the project directory (or, in place, its project files) becomes
-  ``<packet>/.work-packet/``, and ``packets/`` becomes ``runs/``;
+  ``<packet>/.wpk/``, and ``packets/`` becomes ``runs/``;
 - the card moves to ``<packet>/<name>.wp.md``;
-- the registry entry points at ``.work-packet/``, keeping its other keys;
+- the registry entry points at ``.wpk/``, keeping its other keys;
 - the card, the index and the history store are brought up to date.
 """
 
@@ -24,7 +24,7 @@ from . import clock, layout, lease, registry, schema
 from .packet import Packet
 
 # What a v0.2 project directory holds besides the card; all of it goes into
-# .work-packet/ when converting in place.
+# .wpk/ when converting in place.
 PROJECT_ITEMS = ("project.toml", "prompt.md", "agent.md", "state", "identity", "work",
                  ".setup", ".vscode", layout.LEGACY_RUNS)
 
@@ -93,7 +93,7 @@ def convert(name, dry_run=False, h=None):
     p["backup"] = backup(p, h)
     src, dot = p["from"], p["dot"]
     if p["in_place"]:
-        tmp = os.path.join(src, ".work-packet.convert")
+        tmp = os.path.join(src, layout.DOT + ".convert")
         os.mkdir(tmp)
         for n in p["items"]:
             os.rename(os.path.join(src, n), os.path.join(tmp, n))

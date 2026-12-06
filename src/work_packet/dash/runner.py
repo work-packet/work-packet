@@ -80,6 +80,9 @@ class Runner:
             self._ledger = threading.Thread(target=self._ledger_loop, name="wpk-ledger",
                                             daemon=True)
             self._ledger.start()
+            self._renamer = threading.Thread(target=self._rename_loop, name="wpk-rename",
+                                             daemon=True)
+            self._renamer.start()
 
     def poke(self):
         """Look for due packets now."""
@@ -206,6 +209,23 @@ class Runner:
                 log.exception("token ledger pass failed")
             first = False
             self._stopping.wait(self.LEDGER_POLL_S)
+
+    RENAME_POLL_S = 60
+
+    def _rename_loop(self):
+        """Projects still at ``.work-packet`` move to ``.wpk`` once idle
+        (docs/wpk-rename-plan.md R3). Ends when none are left."""
+        from .. import rename
+        while not self._stopping.is_set():
+            try:
+                done, left = rename.pass_once(self.home)
+                for name, msg in done.items():
+                    (log.info if msg.startswith("moved") else log.debug)("rename %s: %s", name, msg)
+                if not left:
+                    return
+            except Exception:                  # noqa: BLE001  try again next time; say why
+                log.exception("rename pass failed")
+            self._stopping.wait(self.RENAME_POLL_S)
 
     SPOOL_POLL_S = 2
 

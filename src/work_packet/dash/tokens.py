@@ -82,16 +82,33 @@ def _local_day(s, tz):
     return t.astimezone(tz).date() if t else None
 
 
-def project_steps(entry):
+def gone_by_project(home=None):
+    """{project: steps of its packets that are gone}, from one read of the ledger."""
+    from .. import ledger, registry
+    try:
+        got = ledger.gone_steps(home or registry.home())
+    except Exception:                   # noqa: BLE001  no ledger: what the packets hold
+        got = []
+    out = {}
+    for s in got:
+        out.setdefault(s.project, []).append(s)
+    return out
+
+
+def project_steps(entry, gone=None):
     """The project's steps, with those of packets that are gone kept by the
-    token ledger (docs/token-ledger.md §2.3)."""
+    token ledger (docs/token-ledger.md §2.3). ``gone``: ``gone_by_project``,
+    when the caller reads every project."""
     from .. import ledger, registry
     steps = stats.collect([(entry["name"], entry["path"])])[0]
     have = {s.wpid for s in steps}
-    try:
-        gone = ledger.gone_steps(registry.home(), entry["name"])
-    except Exception:                   # noqa: BLE001  no ledger: what the packets hold
-        gone = []
+    if gone is not None:
+        gone = gone.get(entry["name"], [])
+    else:
+        try:
+            gone = ledger.gone_steps(registry.home(), entry["name"])
+        except Exception:               # noqa: BLE001  no ledger: what the packets hold
+            gone = []
     return steps + [s for s in gone if s.wpid not in have]
 
 
@@ -453,13 +470,14 @@ def board(entries, now=None, days=7, on=None, home=None, sessions=False):
     sess_all = session_buckets(home, since=(now - timedelta(days=days + 1)).timestamp()) \
         if sessions else []
     sess_by_board, all_steps, all_bs = {}, [], []
+    gone = gone_by_project(home)
     for e in entries:
         if not os.path.isdir(e["path"]):
             continue
         tz = _zone(e["path"])
         today = now.astimezone(tz).date()
         start = today - timedelta(days=days - 1)
-        ps = project_steps(e)
+        ps = project_steps(e, gone)
         every += ps
         steps = [s for s in ps if s.context_tokens is not None
                  and (_local_day(s, tz) or start) >= start]

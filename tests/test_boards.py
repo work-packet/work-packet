@@ -157,7 +157,7 @@ def test_spend_by_board_on_stats(home, client, monkeypatch):
     spent = {"alpha": [_spent("alpha", 3.0, "2026-10-21T10:00:00Z"),
                        _spent("alpha", 1.0, "2026-10-20T10:00:00Z")],
              "beta": [_spent("beta", 1.0, "2026-10-21T11:00:00Z")]}
-    monkeypatch.setattr(tokens, "project_steps", lambda e: spent.get(e["name"], []))
+    monkeypatch.setattr(tokens, "project_steps", lambda e, gone=None: spent.get(e["name"], []))
     sp = tokens.board(registry.entries(), days=7, on=["main", "rtl", "idle"])["spend"]
     assert [(b["name"], b["cost"], round(b["share"], 2), b["w"]) for b in sp["bars"]] == \
         [("rtl", 4.0, 0.8, 1.0), ("main", 1.0, 0.2, 0.25)]

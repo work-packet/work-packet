@@ -49,3 +49,19 @@ def test_opening_an_editor_installs_it(tmp_path, fake, monkeypatch):
     ide.resolve("a")
     assert all(os.path.isfile(os.path.join(x, "wpk-checkpoint", "SKILL.md"))
                for x in skills.dirs())
+
+
+def test_command_is_an_absolute_path(tmp_path, monkeypatch):
+    """A session's PATH may not have wpk (direnv unloads it outside its repo), so
+    the skills name it by path, as the hooks do: the script beside this Python,
+    else this Python's -m work_packet."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    py = bindir / "python"
+    monkeypatch.setattr(skills.sys, "executable", str(py))
+    assert skills.command() == "%s -m work_packet checkpoint" % py
+    wpk = bindir / "wpk"
+    wpk.write_text("#!/bin/sh\n")
+    wpk.chmod(0o755)
+    assert skills.command() == "%s checkpoint" % wpk
+    assert "`%s show .`" % wpk in skills.texts()["wpk-handoff"]

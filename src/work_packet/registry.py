@@ -1,4 +1,4 @@
-"""The runner home: ``$WPK_HOME`` or ``~/.work-packet`` (spec §2)."""
+"""The runner home: ``$WPK_HOME`` or ``~/.wpk`` (spec §2)."""
 
 import copy
 import os
@@ -17,9 +17,46 @@ class LookupFailed(Exception):
     pass
 
 
+_homes = {}      # the home asked for -> the home found, once it exists
+
+
 def home():
-    return os.path.abspath(os.environ.get("WPK_HOME") or
-                           os.path.join(os.path.expanduser("~"), ".work-packet"))
+    """``$WPK_HOME``, else ``~/.wpk``. A home still at its old name,
+    ``.work-packet``, is renamed on first use (docs/wpk-rename-plan.md R2)."""
+    want = os.path.abspath(os.environ.get("WPK_HOME") or
+                           os.path.join(os.path.expanduser("~"), layout.DOT))
+    got = _homes.get(want)
+    if got is None:
+        got = _settle(want)
+        if os.path.lexists(got):
+            _homes[want] = got
+    return got
+
+
+def _settle(want):
+    """The home to use for ``want``. ``.../.wpk`` missing beside a
+    ``.work-packet``: rename that. ``.../.work-packet`` missing beside a
+    ``.wpk`` (an old ``WPK_HOME`` setting, after the move): use the ``.wpk``."""
+    if os.path.lexists(want):
+        return want
+    parent, base = os.path.split(want)
+    if base == layout.DOT:
+        old = os.path.join(parent, layout.OLD_DOT)
+        if os.path.lexists(old):
+            try:
+                os.rename(old, want)
+            except FileNotFoundError:      # another process moved it first
+                pass
+            except OSError as e:
+                import sys
+                print("wpk: cannot rename %s to %s: %s; using the old name"
+                      % (old, want, e), file=sys.stderr)
+                return old
+    elif base == layout.OLD_DOT:
+        new = os.path.join(parent, layout.DOT)
+        if os.path.lexists(new):
+            return new
+    return want
 
 
 def state_dir(h=None):
@@ -81,16 +118,21 @@ def _check_config(path, d):
         raise ConfigError("%s: %s: %s" % (path, probs[0].field, probs[0].msg))
 
 
+def _load_checked(path):
+    got = load_toml(path)
+    _check_config(path, got)
+    return got
+
+
 def _read_config(path, check=True):
     if not path or not os.path.exists(path):
         return {}
     try:
-        got = load_toml(path)
+        if check:                       # checked once while the file is unchanged
+            return fsutil.cached(path, _load_checked, "config")
+        return load_toml(path)
     except (OSError, ValueError) as e:
         raise ConfigError("%s: %s" % (path, e)) from None
-    if check:
-        _check_config(path, got)
-    return got
 
 
 def merge_tables(base, over):

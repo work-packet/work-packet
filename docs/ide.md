@@ -172,7 +172,14 @@ every request before forwarding it. The proxy must refuse to start
 
 - Started on the first `/ide/` request, not at wpkd start. The first
   request waits (up to ~10 s) for the socket to appear, then is forwarded.
-- Stopped after `[ide] idle_minutes` (default 60) with no open WebSocket.
+- Stopped after `[ide] idle_minutes` (default 60) with no open WebSocket,
+  unless an agent (claude, codex) in its terminals is working. An agent that
+  has written nothing to its terminal for `idle_minutes` is sitting at its
+  prompt and does not keep the server running.
+- At most `[ide] max_servers` (default 8) run. Opening another stops the least
+  recently used idle one. When none is idle, the tab shows the servers that
+  hold the places and why (tabs open, an agent working), each with a Stop
+  button. Stopping one that is in use asks first.
   Stopped with wpkd (SIGTERM, then SIGKILL after 5 s).
 - One `serve-web` for all packets; each tab opens its own workspace.
 - Its stdout and stderr go to `$WPK_HOME/ide/serve.log`.

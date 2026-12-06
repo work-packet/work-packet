@@ -29,8 +29,8 @@ def folder(tmp_path):
     (d / "pages").mkdir(parents=True)
     (d / "pages" / "a.html").write_text("<p>hi</p>")
     (d / "index.html").write_text("<p>index</p>")
-    (d / ".work-packet").mkdir()
-    (d / ".work-packet" / "project.toml").write_text("secret")
+    (d / ".wpk").mkdir()
+    (d / ".wpk" / "project.toml").write_text("secret")
     (tmp_path / "outside.txt").write_text("outside")
     os.symlink(tmp_path / "outside.txt", d / "link.txt")
     return d
@@ -73,7 +73,7 @@ def test_file_for(folder):
     assert content.file_for(root, "").endswith("index.html")
     assert content.file_for(root, "pages/") is None                 # no index there
     for bad in ("../outside.txt", "pages/../../outside.txt", "link.txt",
-                ".work-packet/project.toml", "pages/./a.html", "x\0y", "nope.html"):
+                ".wpk/project.toml", "pages/./a.html", "x\0y", "nope.html"):
         assert content.file_for(root, bad) is None, bad
     assert content.split("/sc/tok/a/b.html") == ("tok", "a/b.html")
     assert content.split("/sc/tok") == ("tok", "")
@@ -110,7 +110,7 @@ def test_content_needs_a_live_token(tmp_path, fake, folder):
             assert r.headers["referrer-policy"] == "no-referrer"
             assert "x-frame-options" not in r.headers and "set-cookie" not in r.headers
             assert c.get("/sc/%s/" % tok).text == "<p>index</p>"
-            assert c.get("/sc/%s/.work-packet/project.toml" % tok).status_code == 404
+            assert c.get("/sc/%s/.wpk/project.toml" % tok).status_code == 404
             assert c.get("/sc/%s/link.txt" % tok).status_code == 404
             hdr = {"origin": BASE, "x-csrf-token": "x"}
             assert c.post("/sc/%s/pages/a.html" % tok, headers=hdr).status_code == 405

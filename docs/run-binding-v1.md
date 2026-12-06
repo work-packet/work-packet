@@ -1,5 +1,8 @@
 # Run binding: the card is the packet (plan and status)
 
+> **Name change (2026-12):** the project folder is `.wpk`. It was `.work-packet`
+> until then, and wpkd moves old ones by itself (`docs/wpk-rename-plan.md`).
+
 Started 2026-10-28. Design P2 "run binding" (`docs/work-data-design.md`
 §5.1, §13, phase table), with changes decided by Matt (below). Follows
 `docs/implementation-v1.md` (card format, history store, migration) and
@@ -24,13 +27,13 @@ folder holding the card and the work, and nothing else you need to look at.**
 ~/work/fw-picorv32/              a normal git clone, and the packet
   .git/
   fw-picorv32.wp.md              the card
-  .work-packet/                  the packet's private data (below)
+  .wpk/                  the packet's private data (below)
   src/  flow.yaml  ivpm.yaml
   packages/                      IVPM's dependencies: usually the "other repos"
   rundir/…/waves.fst             outputs, where you look for them
 ```
 
-- **The card and `.work-packet/` are excluded from git** through
+- **The card and `.wpk/` are excluded from git** through
   `.git/info/exclude` (local, never pushed; `workspace.exclude` exists).
   `git status` stays clean and the card is never committed. This reverses
   the design's "card beside the repo, not inside" (§5.1).
@@ -41,20 +44,20 @@ folder holding the card and the work, and nothing else you need to look at.**
   clone. A true multi-repo task (the other 10%) is a plain folder as the
   packet, with the clones in it.
 - **A packet without a repo** is a folder holding the card and
-  `.work-packet/`. You may put files in it (specs, logs, notes) before
+  `.wpk/`. You may put files in it (specs, logs, notes) before
   running; they are its workspace. Without git there is no reset after a
   failed step; the run's steps still record what each changed. No packet
   is ever a bare card file (the design's `~/packets/<name>.wp.md` case
   is dropped).
 
-### Runs and the packet's data live in `.work-packet/`
+### Runs and the packet's data live in `.wpk/`
 
 Home directories are often severely limited, so nothing large goes to
-`~/.work-packet/`. The design put runs in `~/.work-packet/runs/<id>/`;
+`~/.wpk/`. The design put runs in `~/.wpk/runs/<id>/`;
 **changed:**
 
 ```
-<packet>/.work-packet/
+<packet>/.wpk/
   runs/<id>/                      the run: today's packet directory
     status.md  memento.md  journal.jsonl
     state/  steps/NNNN/  mailbox/  .lease  .pending/
@@ -63,10 +66,10 @@ Home directories are often severely limited, so nothing large goes to
   <id>.wph                        its archive, once harvested
 ```
 
-- **The rule: a packet's run is `<packet>/.work-packet/runs/<id>/`.** The
+- **The rule: a packet's run is `<packet>/.wpk/runs/<id>/`.** The
   card gives the id; the id gives the run.
-- **`.work-packet/` marks a packet.** Discovery walks up from the current
-  directory to the first folder holding `.work-packet/`, as git finds
+- **`.wpk/` marks a packet.** Discovery walks up from the current
+  directory to the first folder holding `.wpk/`, as git finds
   `.git` (more robust than looking for `<name>.wp.md`, as the card can be
   renamed).
 - **The run is the record, not the work.** What a step produces (build
@@ -77,17 +80,17 @@ Home directories are often severely limited, so nothing large goes to
 - **Moving the packet folder moves its run.** The index is refreshed by
   discovery.
 - **The run never travels** (§13.3): a hand-off, bundle or copy excludes
-  `.work-packet/`; the card carries the pins.
-- **`~/.work-packet/` keeps only small shared things:** the registry, the
+  `.wpk/`; the card carries the pins.
+- **`~/.wpk/` keeps only small shared things:** the registry, the
   card index, config, locks, and the shared statistics database
   (`history.db`, metrics only: 4 MB for everything so far), which lets
   `wpk stats` and the dashboard see across packets after their folders
   are gone.
 - **When a packet is done** (R8), its archive is copied to the archive
-  directory (`~/.work-packet/history/` by default, settable in
+  directory (`~/.wpk/history/` by default, settable in
   `config.toml` to a big disk), with or without transcripts (a setting;
   they are ~75% of the bytes and rarely reread). Then the folder may go.
-- **The `~/.work-packet/runs/<id>` links** made by the migration are retired:
+- **The `~/.wpk/runs/<id>` links** made by the migration are retired:
   legacy projects are found through the registry, new packets through the
   index (R1).
 
@@ -98,7 +101,7 @@ Home directories are often severely limited, so nothing large goes to
   worktrees; outputs appear where you look.
 - **Sub-packets working in parallel** each get a git worktree as a
   **sibling** folder, `../<name>@<child>/`, and that worktree is a packet
-  like any other (its own card and `.work-packet/`). `wpk ide` opens the
+  like any other (its own card and `.wpk/`). `wpk ide` opens the
   packet with them as extra roots.
 - **A failed step does not touch the clone** (as today: R0 found no git
   reset anywhere; the retry prompt tells the model to check what the
@@ -149,7 +152,7 @@ Home directories are often severely limited, so nothing large goes to
   cwd, the protocol and the hook at once is the risk. So:
 
   - **Stage A: re-home, same engine.** A new-layout packet's *project
-    directory* is `<packet>/.work-packet/`. It holds `project.toml`
+    directory* is `<packet>/.wpk/`. It holds `project.toml`
     (kept for now), `runs/<id>/` (today's `packets/<id>/`), `state/`,
     `identity/`, `.setup/`. The registry entry's `path` points there.
     One helper, `project.runs_dir(entry_or_path)` (`packets/` for legacy,
@@ -167,22 +170,22 @@ Home directories are often severely limited, so nothing large goes to
   **Stage A, as built (2026-10-28):**
 
   - [x] A1. `layout.py`: `runs_dir`/`run_dir` (`packets/` for legacy,
-    `runs/` when the project directory is named `.work-packet`),
+    `runs/` when the project directory is named `.wpk`),
     `packet_folder`, `card_path`, `project_of_runs`. All ~50 hard-coded
     `packets/` joins replaced; `project_of` and `livecard._entry_of`
     accept either. Legacy behaviour unchanged (full suite).
   - [x] A2. `wpk new NAME --here` (or `--packet [--dir D]`): the project
-    goes in `<folder>/.work-packet/` (`project.toml`, `prompt.md`,
-    `state/`, `identity/`, `runs/`; no `work/`), `.work-packet` and the
+    goes in `<folder>/.wpk/` (`project.toml`, `prompt.md`,
+    `state/`, `identity/`, `runs/`; no `work/`), `.wpk` and the
     card go in `info/exclude` in a clone, the card is written at once.
     The root run's `work/<folder>` is a relative link to the packet
     folder, so steps work in the clone; `git_trees`/`heads`/`dirty` see it.
     `registry.resolve` takes a packet folder or a card. Dash file browser
-    maps `work/<folder>` to the packet folder (`.work-packet` hidden);
+    maps `work/<folder>` to the packet folder (`.wpk` hidden);
     doctor/compose say "steps work in <folder>". The wrong "a failed step
     resets the repo" text is fixed.
   - [x] A3. `wpk convert NAME [--dry-run]` (`convert.py`): renames only,
-    tarball first (`~/.work-packet/migration/convert/`). Refuses
+    tarball first (`~/.wpk/migration/convert/`). Refuses
     projects with anything in `work/` (repos come later) and runs with a
     live lease. The packet folder is the parent when it holds only the
     project (`…/x/x` → `…/x`), else the project folder in place. Then
@@ -190,9 +193,9 @@ Home directories are often severely limited, so nothing large goes to
     stats, `wpk check`). `migrate.link_runs` re-points moved links.
   - [x] A4. **solver-research converted** (2026-10-28 04:04). Now
     `~/projects/packets/solver-research/` holds `solver-research.wp.md`
-    and `.work-packet/`. Stats identical; 69 pages crawled before and
+    and `.wpk/`. Stats identical; 69 pages crawled before and
     after (`scripts/convert_verify.py`, report
-    `~/.work-packet/migration/convert/solver-research-verify.md`): equal
+    `~/.wpk/migration/convert/solver-research-verify.md`): equal
     but for clock text ("3m ago", quota countdown, timeline ticks) and the
     compose work check (intended). Step logs had shown full old paths;
     fixed (`data._run_prefix` strips the run's old or new place).
@@ -208,7 +211,7 @@ Home directories are often severely limited, so nothing large goes to
 - [ ] R1. **Locator** (`runs.py`): one function from a target (packet
       folder or anything inside it, card path, name, id, or legacy
       project) to a *binding*: `{card, id, packet_dir, run_dir, legacy}`.
-      Discovery by `.work-packet/`. For a legacy project, `run_dir` is
+      Discovery by `.wpk/`. For a legacy project, `run_dir` is
       `<project>/packets/<wpid>`. The index gains `run_dir`. Tests: both
       layouts, a moved packet folder, sub-packets.
 - [ ] R2. **The card carries the configuration.** `project.toml` keys
@@ -221,7 +224,7 @@ Home directories are often severely limited, so nothing large goes to
       converted card's.
 - [ ] R3. **`wpk new`.**
   - `wpk new --here` in a clone writes `<here>/<name>.wp.md` and
-    `<here>/.work-packet/`, adds both to `info/exclude`, and starts the run
+    `<here>/.wpk/`, adds both to `info/exclude`, and starts the run
     on the current branch (or `-b wpk/<name>`).
   - `wpk new <repo-url> "<title>"` clones with IVPM into `<name>/` on
     `wpk/<name>`, then does the same.
@@ -232,7 +235,7 @@ Home directories are often severely limited, so nothing large goes to
     2026-11-05: `ivpm clone` is now the default clone tool and `git` the other;
     see docs/starters-v1.md "Maker".)
   - `wpk new "<title>"` with no repo makes `<name>/` holding the card and
-    `.work-packet/`; files can be added before `wpk run`.
+    `.wpk/`; files can be added before `wpk run`.
   - `wpk new <repo> <repo> …` (multi-repo) makes a plain folder with the
     clones inside.
 - [ ] R4. **The executor runs from a binding.**
@@ -259,9 +262,9 @@ Home directories are often severely limited, so nothing large goes to
       give identical pages for a converted project.
 - [ ] R7. **Sub-packets.**
   - A child that works in parallel gets a sibling worktree
-    `../<name>@<child>/`, which is a packet (card, `.work-packet/`, run).
+    `../<name>@<child>/`, which is a packet (card, `.wpk/`, run).
   - A child that only needs a run (no checkout of its own) runs in
-    `<packet>/.work-packet/runs/<child-id>/`.
+    `<packet>/.wpk/runs/<child-id>/`.
   - In both cases its card is listed in the root run's `sub/`, and its
     address is `<root>.<child>` (already in the index).
   - `wpk ide` opens the packet with the sibling worktrees as extra roots
@@ -273,7 +276,7 @@ Home directories are often severely limited, so nothing large goes to
   plan was `wpk done`:
   - list ignored outputs (`rundir/`, `build/`…) with sizes and ask what to
     keep;
-  - harvest (archive, load, verify) into `.work-packet/`;
+  - harvest (archive, load, verify) into `.wpk/`;
   - copy the archive to the archive directory (transcripts per setting);
   - pin and freeze the card, and keep a copy of it with the archive;
   - check that the branches are pushed (the D5 workspace gate, reused);
@@ -283,7 +286,7 @@ Home directories are often severely limited, so nothing large goes to
       system and copying nothing:
   - the root packet's clone (`packets/<id>/work/<repo>`, or the project's
     `work/<repo>`) becomes the packet folder;
-  - `packets/<id>/` (without `work/`) → `<packet>/.work-packet/runs/<id>/`;
+  - `packets/<id>/` (without `work/`) → `<packet>/.wpk/runs/<id>/`;
   - `project.toml` and `prompt.md` → the card (R2);
   - the empty template folders (`identity/`, `state/`) are removed;
   - a project with no repo becomes a plain packet folder.
@@ -293,9 +296,9 @@ Home directories are often severely limited, so nothing large goes to
   `wpk check` clean. Dry run first. solver-research is new and small, so it
   is the first case.
 - [ ] R10. **Home-directory space.**
-  - Blobs move to the packet's `.work-packet/blobs/` for new packets.
+  - Blobs move to the packet's `.wpk/blobs/` for new packets.
   - The archive directory and the archived-project cache are configurable
-    (`config.toml`), defaulting to `~/.work-packet/`.
+    (`config.toml`), defaulting to `~/.wpk/`.
   - `wpk history list` reports sizes. The existing shared blob store (101
     MB) and cache (~100 MB) stay until their projects are converted or
     archived.
@@ -306,16 +309,16 @@ Home directories are often severely limited, so nothing large goes to
 
 ## Questions (all decided 2026-10-28)
 
-- Q1. The hidden folder is **`.work-packet/`** (it sits at a repo root
+- Q1. The hidden folder is **`.wpk/`** (it sits at a repo root
       beside `.git`, `.github`, `.vscode`, so it should explain itself;
-      matches `~/.work-packet/`). It also marks the packet for discovery.
-- Q2. `wpk new --here` puts the card and `.work-packet/` in `<here>`,
+      matches `~/.wpk/`). It also marks the packet for discovery.
+- Q2. `wpk new --here` puts the card and `.wpk/` in `<here>`,
       excluded in `.git/info/exclude`. With the clone as the packet, this
       is the main way to make one, not the exception.
-- Q3. A packet without a repo is a folder (card and `.work-packet/`) that
+- Q3. A packet without a repo is a folder (card and `.wpk/`) that
       may be filled with files before running.
-- Q4. The packet's data, blobs included, lives in its `.work-packet/`. The
-      shared statistics database stays in `~/.work-packet/` (small). At
+- Q4. The packet's data, blobs included, lives in its `.wpk/`. The
+      shared statistics database stays in `~/.wpk/` (small). At
       `wpk done`, the archive is copied to a configurable archive directory.
 - Q5. The clone is the packet; the runner works in it; parallel children
       get sibling worktrees that are packets themselves.
@@ -339,7 +342,7 @@ tracked in `docs/dash-history-v1.md`.
 - 2026-10-28: R0 done (survey, design docs). Approach staged (A re-home,
   B card takes over); two earlier claims corrected (no reset on failure;
   children have no workspace). Next: R1 for stage A, after Matt's OK.
-- 2026-10-28: Q1–Q5 decided: the clone is the packet; `.work-packet/` holds
+- 2026-10-28: Q1–Q5 decided: the clone is the packet; `.wpk/` holds
   runs, blobs and the archive; `--here` is the main form; packets without
   a repo are folders; children get sibling worktrees; `git clean -x`
   guarded. Plan rewritten to match. Next: R0.

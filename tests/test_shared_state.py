@@ -189,3 +189,33 @@ def test_close_off_the_state_host_hands_the_harvest_to_wpkd(elsewhere, monkeypat
     monkeypatch.setattr(spool, "call", lambda kind, data, h=None, **kw: calls.append(kind))
     closeout._harvest({"name": "p", "path": "/nowhere"}, elsewhere)
     assert calls == ["harvest"]
+
+
+# --- the rest of the home, shared (Phase 7.3) ----------------------------------
+
+def test_history_rebuild_is_refused_off_the_state_host(elsewhere):
+    with pytest.raises(registry.ConfigError, match="state_host"):
+        history.rebuild(elsewhere)
+    assert not os.path.exists(history.db_path(elsewhere) + ".rebuild")
+
+
+def _server_json(home, host, pid):
+    import json
+    with open(os.path.join(home, "server.json"), "w") as fp:
+        json.dump({"host": host, "pid": pid, "url": "http://hosta:7878/"}, fp)
+
+
+def test_server_json_from_another_host_is_taken_as_is(home):
+    from work_packet.dash import server
+    _server_json(home, "not-" + registry.socket.gethostname(), 2 ** 22 + 1)   # no such pid here
+    assert server.read_state(home)["url"] == "http://hosta:7878/"
+    _server_json(home, registry.socket.gethostname(), 2 ** 22 + 1)
+    assert server.read_state(home) is None
+
+
+def test_a_board_on_another_host_is_not_signalled(home, capsys):
+    from work_packet import cli
+    _server_json(home, "not-" + registry.socket.gethostname(), os.getpid())
+    pid, _ = cli._wpkd_pid(home, None, "--stop")
+    assert pid is None
+    assert "runs on host not-" in capsys.readouterr().err

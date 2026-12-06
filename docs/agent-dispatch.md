@@ -496,9 +496,9 @@ plus the existing suites), `[~]` partly built, `[ ]` not started.
       --new-window` when the session runs in a VS Code terminal. `open_url` in
       `--json`.
 - [x] I3 The objective (and a list of the inputs) is written to
-      `<packet>/.work-packet/kickoff.md`. Two ways it reaches Claude, whichever
+      `<packet>/.wpk/kickoff.md`. Two ways it reaches Claude, whichever
       comes first takes it (an atomic rename to `kickoff.done.md`):
-      the **kickoff workspace** (`.work-packet/kickoff.code-workspace`, which the
+      the **kickoff workspace** (`.wpk/kickoff.code-workspace`, which the
       open link opens) has a folder-open task running `wpk kickoff <wpid>`, which
       execs `claude "<kickoff>"` (or `codex`); and the **SessionStart hook** gives
       the first Claude session in the packet the kickoff as "Your task in this
@@ -517,7 +517,7 @@ plus the existing suites), `[~]` partly built, `[ ]` not started.
 - Skills are installed user-wide (`~/.claude/skills`, `~/.codex/skills`) by
   any `wpk start`/`wpk new`, as decision 3 says; the tests point them at a
   temporary folder (`WPK_SKILLS_DIRS`).
-- The kickoff lives in the packet's `.work-packet/` (not `.wpk/`), and its task
+- The kickoff lives in the packet's `.wpk/` (not `.wpk/`), and its task
   is in a workspace file there, not in the packet's `.vscode/tasks.json`: a
   clone's own `.vscode/` is left alone, and only the dispatch's first open runs
   the task (the board opens the plain folder after that).

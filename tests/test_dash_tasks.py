@@ -215,7 +215,7 @@ def test_new_task_form_creates_a_held_project(tmp_path, fake):
     e = registry.get("nt")
     # nothing started: its page (docs/collaboration.md W1)
     assert r.status_code == 303 and r.headers["location"].startswith("/p/nt?")
-    assert e["path"] == str(tmp_path / "pp" / "nt" / ".work-packet")       # a packet
+    assert e["path"] == str(tmp_path / "pp" / "nt" / ".wpk")       # a packet
     assert os.path.isfile(tmp_path / "pp" / "nt" / "nt.wp.md")
     meta, _ = Packet(os.path.join(e["path"], "runs", e["root"])).load_status()
     assert meta["state"] == "PAUSED" and meta["reason"] == "setup"

@@ -40,7 +40,7 @@ The person runs it (or not). The commands are listed below.
 ## Where things are
 
 - A project is a directory registered with the server. In the packet layout
-  it is `<folder>/.work-packet/`: `project.toml`, `state/` (the project's
+  it is `<folder>/.wpk/`: `project.toml`, `state/` (the project's
   files), `runs/<wpid>/` (one directory per packet).
 - A packet's directory: `status.md` (state and front matter), `memento.md`
   (what the agent carries between steps), `journal.jsonl` (one line per

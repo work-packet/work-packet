@@ -211,10 +211,10 @@ def test_a_session_the_scribe_checkpointed_stays_yours(fake, tmp_path, monkeypat
 
 
 def test_a_packet_folder_is_its_projects(tmp_path, monkeypatch):
-    # the packet layout: the project is <folder>/.work-packet, people work in <folder>
+    # the packet layout: the project is <folder>/.wpk, people work in <folder>
     from work_packet import registry
     folder = tmp_path / "fw-thing"
-    (folder / ".work-packet" / "runs").mkdir(parents=True)
+    (folder / ".wpk" / "runs").mkdir(parents=True)
     entries = []
     monkeypatch.setattr(registry, "entries", lambda home=None: entries)
     home = str(tmp_path / "h")
@@ -225,7 +225,7 @@ def test_a_packet_folder_is_its_projects(tmp_path, monkeypatch):
     assert ledger.session(con, "claude", SID)["how"] == "none"
     con.close()
     # registered later: its earlier sessions are claimed on the next pass
-    entries.append({"name": "fw-thing", "path": str(folder / ".work-packet")})
+    entries.append({"name": "fw-thing", "path": str(folder / ".wpk")})
     ledger_collect.pass_once(home)
     con = ledger.connect(home)
     s = ledger.session(con, "claude", SID)

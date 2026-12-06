@@ -18,7 +18,7 @@ import time
 
 INTERVAL_S = 2.0
 WINDOW_S = 10.0
-EXCLUDE = (".work-packet", ".git", ".studio", "packages", "node_modules", "__pycache__",
+EXCLUDE = (".wpk", ".work-packet", ".git", ".studio", "packages", "node_modules", "__pycache__",
            ".venv")
 # The watcher does not walk generated build and sim trees (cpu-plan P1.7); the
 # tree still shows them and versions still take what they hold.

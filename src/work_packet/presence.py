@@ -15,7 +15,7 @@ import os
 import re
 import time
 
-from . import fsutil, timelog
+from . import fsutil, layout, timelog
 
 DIR = "presence"
 TTL_S = 600                 # a record this old is gone (``[ide] presence_ttl``)
@@ -218,15 +218,16 @@ def attended(proj, now=None, ttl=TTL_S):
 
 def find_project(start):
     """The project directory a path is in, walking up: a packet folder's
-    ``.work-packet/``, or a legacy project directory (``project.toml`` beside
+    ``.wpk/`` (or, until moved, ``.work-packet/``), or a legacy project directory (``project.toml`` beside
     ``packets/``). None outside any."""
     d = os.path.abspath(start)
     while True:
-        dot = os.path.join(d, ".work-packet")
-        if os.path.isfile(os.path.join(dot, "project.toml")):
-            return dot
+        for n in layout.DOTS:
+            dot = os.path.join(d, n)
+            if os.path.isfile(os.path.join(dot, "project.toml")):
+                return dot
         if os.path.isfile(os.path.join(d, "project.toml")) and (
-                os.path.isdir(os.path.join(d, "packets")) or os.path.basename(d) == ".work-packet"):
+                os.path.isdir(os.path.join(d, "packets")) or os.path.basename(d) in layout.DOTS):
             return d
         up = os.path.dirname(d)
         if up == d:
@@ -265,7 +266,7 @@ def _epoch(ts):
 
 # --- by-hand edits (design §4.2 fallback) ------------------------------------------
 
-EDIT_SKIP = frozenset((".git", ".hg", ".svn", ".work-packet", ".vscode", ".claude", ".codex",
+EDIT_SKIP = frozenset((".git", ".hg", ".svn", ".wpk", ".work-packet", ".vscode", ".claude", ".codex",
                        "node_modules",
                        ".venv", "venv", "__pycache__", "packages", ".tox", ".mypy_cache",
                        ".pytest_cache", ".ruff_cache"))

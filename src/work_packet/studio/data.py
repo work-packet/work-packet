@@ -80,7 +80,7 @@ def _rel(path):
     if not p or p.startswith("/") or os.path.isabs(p):
         raise DataError("a path in the studio's folder, not %r" % p)
     n = os.path.normpath(p)
-    if n == ".." or n.startswith("../") or n.split("/")[0] in (".git", ".work-packet"):
+    if n == ".." or n.startswith("../") or n.split("/")[0] in (".git", ".wpk", ".work-packet"):
         raise DataError("%s is outside the studio's folder" % p)
     return n
 

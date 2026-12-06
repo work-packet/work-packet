@@ -54,7 +54,7 @@ def _root(e):
 def test_a_clean_clone_has_only_the_open_note(fake, tmp_path):
     e = _packet("pk", _clone(tmp_path))
     res = closeout.check(e)
-    assert _kinds(res) == ["open"]                  # the card and .work-packet are not work
+    assert _kinds(res) == ["open"]                  # the card and .wpk are not work
     assert closeout.code(res) == 1 and res["git"]
 
 

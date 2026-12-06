@@ -229,12 +229,25 @@ def test_packet_page_shows_the_desk_and_restarts_it(short_home, tmp_path, monkey
 def test_idle_stop_spares_a_desk_with_agents(home, monkeypatch):
     be = backend(home)
     monkeypatch.setattr(ide_stranded, "servers", lambda key: [{"pid": 10}])
-    monkeypatch.setattr(ide_stranded, "agents_under", lambda pid, kids=None: 1)
+    monkeypatch.setattr(ide_stranded, "agents_active", lambda pid, since, kids=None: 1)
     assert be._busy()
-    monkeypatch.setattr(ide_stranded, "agents_under", lambda pid, kids=None: 0)
+    monkeypatch.setattr(ide_stranded, "agents_active", lambda pid, since, kids=None: 0)
     assert not be._busy()
     fake = dide.Backend(home, dict(schema.IDE_DEFAULTS), KEY, argv=["x"])
     assert not fake._busy()                     # not VS Code's own server: not scanned
+
+
+def test_an_agent_at_its_prompt_is_not_active(monkeypatch):
+    # server 10 -> shell 11 -> claude 12; codex 13 has no terminal
+    kids = {10: [11], 11: [12, 13]}
+    argv = {11: ["bash"], 12: ["node", "/x/claude"], 13: ["codex"]}
+    out = {12: 1000.0, 13: None}
+    monkeypatch.setattr(ide_stranded, "_argv", lambda p: argv.get(p, []))
+    monkeypatch.setattr(ide_stranded, "last_output", lambda p: out[p])
+    assert ide_stranded.agents_active(10, 500.0, kids) == 2      # wrote since; unknown counts
+    assert ide_stranded.agents_active(10, 2000.0, kids) == 1     # claude is quiet: only codex
+    out[13] = 100.0
+    assert ide_stranded.agents_active(10, 2000.0, kids) == 0
 
 
 def test_a_job_host_runs_its_own_platforms_build(tmp_path, monkeypatch):

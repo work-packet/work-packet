@@ -13,7 +13,7 @@ The packet is the nearest directory above the file that holds both
 
 The studio's agent (docs/studio-plan.md P0.3) works between steps, with no
 ``.pending/``: ``WPK_PROTECT`` lists (``os.pathsep``) what wpk keeps (the
-``.work-packet`` directory, or a legacy project's ``packets/`` and
+``.wpk`` directory, or a legacy project's ``packets/`` and
 ``project.toml``), and every edit under one is refused unless it is under
 one of ``WPK_PROTECT_ALLOW`` (``os.pathsep``) inside it: a child packet's
 ``work/``, and the open packet's ``state/`` (docs/studio-v2.md §3).

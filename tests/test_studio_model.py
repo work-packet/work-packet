@@ -46,8 +46,8 @@ def test_watcher(tmp_path):
     (root / "docs").mkdir(parents=True)
     (root / "docs" / "a.md").write_text("a")
     (root / "keep.md").write_text("k")
-    (root / ".work-packet").mkdir()
-    (root / ".work-packet" / "x").write_text("x")
+    (root / ".wpk").mkdir()
+    (root / ".wpk" / "x").write_text("x")
     (root / "node_modules").mkdir()
     (root / "node_modules" / "y.js").write_text("y")
     now = [100.0]
@@ -59,7 +59,7 @@ def test_watcher(tmp_path):
     w.saved("docs/a.md")
     (root / "docs" / "a.md").write_text("a2")                     # modified, by you
     os.utime(root / "keep.md", ns=(1, 1))                         # touched only
-    (root / ".work-packet" / "x").write_text("x2")                # not watched
+    (root / ".wpk" / "x").write_text("x2")                # not watched
     got = {c["path"]: c for c in w.poll()}
     assert set(got) == {"docs/a.md", "docs/b.md"}
     assert got["docs/b.md"]["change"] == "created" and got["docs/b.md"]["by"] == "agent"

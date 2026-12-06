@@ -1,6 +1,6 @@
 """The packet layout (docs/run-binding-v1.md, stage A): the clone is the
-packet; the card and ``.work-packet/`` sit at its top, runs in
-``.work-packet/runs/``, and steps work in the clone through ``work/<name>``."""
+packet; the card and ``.wpk/`` sit at its top, runs in
+``.wpk/runs/``, and steps work in the clone through ``work/<name>``."""
 
 import os
 
@@ -32,7 +32,7 @@ def run_out(proj, root):
 
 def test_new_here_in_a_clone(home, source):
     plan = new_here(source)
-    proj = str(source / ".work-packet")
+    proj = str(source / ".wpk")
     assert plan.path == proj
     assert sorted(os.listdir(proj)) == ["identity", "project.toml", "prompt.md", "runs", "state"]
     assert os.path.isfile(os.path.join(proj, "runs", plan.root, "status.md"))
@@ -40,7 +40,7 @@ def test_new_here_in_a_clone(home, source):
     # Hidden from git: the clone stays clean.
     assert git(source, "status", "--porcelain") == ""
     excl = open(source / ".git" / "info" / "exclude").read().split()
-    assert "/.work-packet" in excl and "/sr.wp.md" in excl
+    assert "/.wpk" in excl and "/sr.wp.md" in excl
     # Found from the folder, the card, the name.
     root = layout.run_dir(proj, plan.root)
     assert registry.resolve(str(source)) == root
@@ -114,7 +114,7 @@ def test_cli_new_here(home, source):
         assert cli.main(["new", "cl2", "--here", "--prompt", "Count."]) != 0   # one per folder
     finally:
         os.chdir(cwd)
-    assert registry.get("cl")["path"] == str(source / ".work-packet")
+    assert registry.get("cl")["path"] == str(source / ".wpk")
 
 
 def _no_ide_hint(pages):
@@ -207,7 +207,7 @@ def test_dash_file_browser_shows_the_packet_folder(home, source):
     r = c.get("/p/sr/doc")
     assert r.status_code == 200 and "README.md" in r.text
     assert c.get("/p/sr/doc?path=work/dv-solve/README.md").status_code == 200
-    assert c.get("/p/sr/doc?path=work/dv-solve/.work-packet/project.toml").status_code == 404
+    assert c.get("/p/sr/doc?path=work/dv-solve/.wpk/project.toml").status_code == 404
     assert c.get("/p/sr/doc?path=work/other").status_code == 404
 
 
@@ -250,8 +250,8 @@ def test_convert_a_nested_project(home, tmp_path, monkeypatch):
     p = convert.convert("sr")
     assert p["checks"] == []
     assert os.path.isfile(p["backup"])
-    assert sorted(os.listdir(folder)) == [".claude", ".work-packet", "sr.wp.md"]
-    dot = str(folder / ".work-packet")
+    assert sorted(os.listdir(folder)) == [".claude", ".wpk", "sr.wp.md"]
+    dot = str(folder / ".wpk")
     assert registry.get("sr")["path"] == dot
     assert sorted(os.listdir(os.path.join(dot, "runs"))) == sorted(
         [plan.root, child_wpid(plan.root, 8, 0)])
@@ -293,7 +293,7 @@ def test_convert_in_place_and_refusals(home, tmp_path):
     (folder / "notes.txt").write_text("mine\n")
     p = convert.convert("sr")
     assert p["in_place"] and p["checks"] == []
-    assert sorted(os.listdir(folder)) == [".claude", ".work-packet", "notes.txt", "sr.wp.md"]
+    assert sorted(os.listdir(folder)) == [".claude", ".wpk", "notes.txt", "sr.wp.md"]
     import pytest
     with pytest.raises(convert.ConvertError, match="already"):
         convert.convert("sr")
@@ -309,7 +309,7 @@ def test_both_layouts_side_by_side(home, source, tmp_path):
     old = project.new("old", "Count in state/count.md.", path=str(tmp_path / "old"))
     new = new_here(source, name="new")
     assert layout.runs_dir(old.path).endswith("/old/packets")
-    assert layout.runs_dir(new.path).endswith("/.work-packet/runs")
+    assert layout.runs_dir(new.path).endswith("/.wpk/runs")
     scheduler.tick(registry.entries(), jobs=2, until_idle=True, max_steps=40)
     con = history.connect()
     for plan, cardp in ((old, os.path.join(old.path, "old.wp.md")),
@@ -349,7 +349,7 @@ def test_dash_new_makes_packets(home, source, tmp_path):
     ok, msg = _post_new(c, name="a", dir=str(d), clone=str(source))
     assert ok, msg
     a = d / "a"
-    assert registry.get("a")["path"] == str(a / ".work-packet")
+    assert registry.get("a")["path"] == str(a / ".wpk")
     assert git(a, "remote", "get-url", "origin") == str(source)
     assert os.path.isfile(a / "a.wp.md") and git(a, "status", "--porcelain") == ""
     assert "steps work in" in c.get("/p/a/compose").text
@@ -373,7 +373,7 @@ def test_dash_new_makes_packets(home, source, tmp_path):
     ok, msg = _post_new(c, name="c", dir=str(d))
     assert ok, msg
     # .claude/: the hooks that report Claude sessions to the board (collaboration.md §4.3)
-    assert sorted(os.listdir(d / "c")) == [".claude", ".work-packet", "c.wp.md", "notes.txt"]
+    assert sorted(os.listdir(d / "c")) == [".claude", ".wpk", "c.wp.md", "notes.txt"]
     # Refusals leave nothing behind.
     (d / "e").mkdir()
     (d / "e" / "f").write_text("x\n")

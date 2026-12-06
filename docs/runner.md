@@ -63,10 +63,13 @@ The rules that keep this simple:
 
 ## On-disk layout
 
-### Runner home: `~/.work-packet/` (override with `WPK_HOME`)
+### Runner home: `~/.wpk/` (override with `WPK_HOME`)
+
+Until 2026-12 the home was `~/.work-packet`. The first `wpk` command renames an old
+one (`docs/wpk-rename-plan.md`).
 
 ```
-~/.work-packet/
+~/.wpk/
   config.toml          global limits, default model, notification hooks
   projects/            the registry: one small file per project
     nightly-triage.toml
@@ -80,7 +83,7 @@ The rules that keep this simple:
 A registry entry only says where the project lives:
 
 ```toml
-# ~/.work-packet/projects/nightly-triage.toml
+# ~/.wpk/projects/nightly-triage.toml
 name     = "nightly-triage"
 path     = "/home/mballance/work/nightly-triage"   # any directory
 root     = "3f0c9a2e-..."           # root packet ID
@@ -275,8 +278,8 @@ budget = "3/day"
 permissions = { allowed_tools = ["Read", "Edit", "Bash(dfm *)"] }
 ```
 
-Templates are found in this order: `<repo>/.work-packet/templates/`, then
-`~/.work-packet/templates/`, then those built into work-packet. Built-in starting
+Templates are found in this order: `<repo>/.wpk/templates/`, then
+`~/.wpk/templates/`, then those built into work-packet. Built-in starting
 set:
 
 - `blank`: the prompt becomes the first instruction, nothing else.
@@ -449,7 +452,7 @@ real projects and learn what the board is missing.
 
 - **Projects live in arbitrary directories.** `--dir` takes any path; the
   registry records it. The runner never assumes a project is inside a repo or
-  under `~/.work-packet/`.
+  under `~/.wpk/`.
 - **Web dashboard first.** A terminal view may follow later, built on the
   same queries.
 - **Transcripts are kept until pruned by hand** with `wpk prune`.

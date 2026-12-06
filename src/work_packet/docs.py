@@ -23,7 +23,7 @@ from .project import ProjectError, load_project
 
 KNOWN = ("docs", "doc", "docs/source", "doc/source", "sphinx", "documentation")
 SKIP = {".git", "packages", "node_modules", "_build", "build", "dist", ".venv", "venv",
-        "runs", ".tox", "site-packages", "__pycache__", layout.DOT}
+        "runs", ".tox", "site-packages", "__pycache__"} | set(layout.DOTS)
 DEPTH = 3                 # how deep the fallback search for conf.py goes
 FILES_MAX = 5000          # fingerprint: stop counting after this many files
 TIMEOUT_S = 600

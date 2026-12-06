@@ -139,12 +139,15 @@ def state_path(home):
 
 
 def read_state(home):
-    """``server.json`` if the server that wrote it is still running, else None."""
+    """``server.json`` if the server that wrote it is still running, else None.
+    Written on another host sharing the home (over NFS), it is taken as is:
+    that pid can't be checked from here."""
     try:
         with open(state_path(home)) as fp:
             st = json.load(fp)
-        os.kill(int(st["pid"]), 0)
-    except (OSError, ValueError, KeyError, TypeError):
+        if st.get("host") in (None, socket.gethostname()):
+            os.kill(int(st["pid"]), 0)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
     return st
 
@@ -275,6 +278,7 @@ class Board:
         self.urls = {"loopback": [], "tailnet": [], "network": []}
         from .events import Collector
         self.events = Collector(self.home)
+        self.channel = None
         self.sock = None
         self.names = set()
         self._stop = self._close = None
@@ -327,6 +331,7 @@ class Board:
             "auth": self.cfg["auth"] if self.network else None,
             "runner": self.runner is not None, "sock": self.sock,
             "host": socket.gethostname(), "poke": "SIGUSR1",
+            "channel": self.channel.addr if self.channel is not None else None,
         }, indent=1) + "\n")
 
     def _cert(self):
@@ -495,6 +500,14 @@ class Board:
             except OSError as e:
                 log.warning("DFM runs will not show: cannot listen on %s: %s",
                             self.events.path, e)
+            if self.cfg.get("channel", True):      # steps on any host (docs/dfm-relay-plan.md)
+                from .channel import Channel
+                try:
+                    self.channel = await Channel(self.home, self.events,
+                                                 self.cfg.get("channel_port", 0)).start()
+                except (OSError, RuntimeError) as e:
+                    log.warning("steps' DFM runs will show only when they end: no channel: %s", e)
+                    self.channel = None
             if self.runner is not None:
                 self.runner.start()
             self._write_state()
@@ -523,6 +536,8 @@ class Board:
                     ide_forward.TOKENS.save(ide_forward.saved_path(self.home))
             else:
                 self.ide.stop()         # on the loop: it cancels the idle task
+            if self.channel is not None:
+                await self.channel.stop()
             await self.events.stop()
             for srv, _ in servers:
                 srv.should_exit = True

@@ -117,3 +117,17 @@ def test_open_in_vs_code_records_who_opened_it(short_home, tmp_path, monkeypatch
         assert ide_launch.packet_of(short_home, key) == ("dvs", o["wpid"])
     finally:
         c.__exit__(None, None, None)
+
+
+def test_server_env_drops_the_launchers_direnv_state(monkeypatch):
+    """A terminal in the server inherits its env; the launcher's DIRENV_* would
+    make its direnv hook unload the launcher's .envrc, and wpk's PATH entry with it."""
+    monkeypatch.setattr(ide_launch.sys, "executable", "/opt/wpk/bin/python")
+    base = {"PATH": "/usr/bin:/bin", "HOME": "/h", "DIRENV_DIR": "-/repo",
+            "DIRENV_DIFF": "x", "DIRENV_FILE": "/repo/.envrc"}
+    env = ide_launch.server_env("L-1", "k", base=base)
+    assert not [k for k in env if k.startswith("DIRENV_")]
+    assert env["PATH"] == "/opt/wpk/bin:/usr/bin:/bin" and env["HOME"] == "/h"
+    assert env[ide_launch.ENV_LAUNCH] == "L-1" and env[ide_launch.ENV_KEY] == "k"
+    again = ide_launch.server_env(base=dict(base, PATH="/opt/wpk/bin:/bin"))
+    assert again["PATH"] == "/opt/wpk/bin:/bin" and ide_launch.ENV_LAUNCH not in again

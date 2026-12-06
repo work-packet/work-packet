@@ -252,7 +252,7 @@ for the agent to Read; tall pages come in parts.
 
 - A **version** is a snapshot of the studio's changed files and their
   renders, taken at the end of each turn that changed something
-  (`.work-packet/runs/<id>/studio/vNNNN/`, images in the blob store). A
+  (`.wpk/runs/<id>/studio/vNNNN/`, images in the blob store). A
   version is not a git commit; packets need not be git repos. Where there
   is git, "keep" can also commit.
 - The strip: click to view; compare two side by side; **flip** in place
@@ -271,7 +271,7 @@ for the agent to Read; tall pages come in parts.
 changed tracked files, before each question (the person's edits), at open
 and at close; a version holds every tracked file (a kind the studio knows,
 up to 20 MB), not only the changed ones, so restore is exact. Versions live
-in `.work-packet/runs/<id>/studio/versions/` (`runs/` in the packet's run
+in `.wpk/runs/<id>/studio/versions/` (`runs/` in the packet's run
 dir). Keep is a flag only (no git commit yet); branches are S7.
 
 ### 5.5 You and the agent editing the same files

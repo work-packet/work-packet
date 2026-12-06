@@ -68,7 +68,7 @@ def read_text(path):
 
 # --- parsed files, kept while they don't change (docs/cpu-plan.md P2) ---------------
 
-CACHE_MAX = 16384                     # a 50-card home keeps about 3,800
+CACHE_MAX = 65536                     # one board build of a 4,000-step home keeps 12,600
 _cache = collections.OrderedDict()     # (tag, path) -> (stat signature, pickled value)
 _cache_lock = threading.Lock()
 _stats = {"hit": 0, "miss": 0}

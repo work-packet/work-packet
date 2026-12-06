@@ -704,5 +704,5 @@ and `session-end` records naming the session and where it ran.
 
 Your time is kept in `<project dir>/time/<YYYY-MM-DD>.json` (seconds per
 person; no record of what you did). Presence records live in `<project dir>/presence/<source>.json`. The project dir
-is the packet folder's `.work-packet/`, or the legacy project directory. They are
+is the packet folder's `.wpk/`, or the legacy project directory. They are
 removed a day after they end.

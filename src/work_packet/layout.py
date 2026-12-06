@@ -5,7 +5,7 @@ Two layouts share one engine:
 - legacy (v0.2): the project directory holds ``project.toml`` and
   ``packets/<wpid>/``, and the card sits beside them;
 - packet: the packet folder (usually a clone) holds the card
-  ``<name>.wp.md`` and ``.work-packet/``, which is the project directory:
+  ``<name>.wp.md`` and ``.wpk/``, which is the project directory:
   ``project.toml``, ``runs/<wpid>/``, ``state/``, ``identity/``, ``.setup/``.
 
 The project directory's own name tells them apart, so nothing needs reading.
@@ -13,13 +13,15 @@ The project directory's own name tells them apart, so nothing needs reading.
 
 import os
 
-DOT = ".work-packet"
+DOT = ".wpk"
+OLD_DOT = ".work-packet"        # the name before 2026-12 (docs/wpk-rename-plan.md):
+DOTS = (DOT, OLD_DOT)           # recognised until wpkd has moved the project
 LEGACY_RUNS = "packets"
 RUNS = "runs"
 
 
 def is_packet_layout(proj):
-    return os.path.basename(os.path.normpath(proj)) == DOT
+    return os.path.basename(os.path.normpath(proj)) in DOTS
 
 
 def runs_dir(proj):

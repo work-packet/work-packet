@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass
 from typing import Optional
 
-from . import frontmatter, journal, layout, schema
+from . import frontmatter, journal, layout, registry, schema
 from . import lease as lease_mod
 from .packet import Packet
 
@@ -333,6 +333,23 @@ def check_project(path, rep=None):
     return rep
 
 
+def _check_old_name(home, cfg, rep):
+    """Leftovers of the ``.work-packet`` name (docs/wpk-rename-plan.md R5)."""
+    if os.path.basename(home) == layout.DOT:
+        old = os.path.join(os.path.dirname(home), layout.OLD_DOT)
+        if os.path.lexists(old):
+            rep.add(old, None, "the old home's name is still here beside %s" % layout.DOT,
+                    "warning")
+    try:
+        with open(cfg) as fp:
+            text = fp.read()
+    except OSError:
+        return
+    if "/" + layout.OLD_DOT in text:
+        rep.add(cfg, None, "names %s; wpkd rewrites $HOME/ and ~/ forms" % layout.OLD_DOT,
+                "warning")
+
+
 def check_home(home, rep=None):
     rep = rep or Report()
     cfg = os.path.join(home, "config.toml")
@@ -340,6 +357,7 @@ def check_home(home, rep=None):
         d = _load_toml(cfg, rep)
         if d is not None:
             rep.extend(cfg, schema.validate_config(d))
+        _check_old_name(home, cfg, rep)
     pdir = os.path.join(home, "projects")
     if not os.path.isdir(pdir):
         return rep
@@ -359,6 +377,13 @@ def check_home(home, rep=None):
         if not os.path.isfile(os.path.join(path, "project.toml")):
             rep.add(p, "path", "no project at %s" % path)
             continue
+        if os.path.basename(os.path.normpath(path)) == layout.OLD_DOT:
+            from . import rename
+            why = rename.busy(path) or ("%s exists too" % layout.DOT
+                                        if os.path.lexists(rename.new_path(path)) else
+                                        "wpkd moves it at its next start")
+            rep.add(p, "path", "still at %s, not %s (%s)" % (layout.OLD_DOT, layout.DOT, why),
+                    "warning")
         try:
             with open(os.path.join(path, "project.toml"), "rb") as fp:
                 proj = tomllib.load(fp)
@@ -375,11 +400,11 @@ def check(path=None, home=None):
     """Check whatever ``path`` is: a packet, a project or a runner home.
 
     With no path, check the runner home (``home`` or ``WPK_HOME`` or
-    ``~/.work-packet``) and every project it registers.
+    ``~/.wpk``) and every project it registers.
     """
     rep = Report()
     if path is None:
-        home = home or os.environ.get("WPK_HOME") or os.path.expanduser("~/.work-packet")
+        home = home or registry.home()
         if not os.path.isdir(home):
             rep.add(home, None, "runner home does not exist")
             return rep

@@ -736,6 +736,29 @@ def test_one_server_per_target(short_home, tmp_path):
     assert not any(_alive(p) for pair in pids for p in pair)
 
 
+def test_too_many_servers_page_stops_one_to_make_room(short_home, tmp_path):
+    c, be, origin, tok = _web_client(short_home, tmp_path, max_servers=1)
+    other = be.mgr.get(be.mgr.register("/other"))
+    try:
+        c.portal.call(be.mgr.ensure, other)
+        other.clients = 1
+        r = c.get("/ide/%s/?folder=/x" % be.key)
+        assert r.status_code == 503 and "Too many VS Code servers" in r.text
+        assert "<code>/other</code>" in r.text and "1 tab open" in r.text
+        assert "Stop it anyway?" in r.text                  # in use: it asks first
+        assert 'action="/ide/%s/__wpk/make-room"' % be.key in r.text
+        assert c.post("/ide/%s/__wpk/make-room" % be.key,
+                      data={"stop": other.key}).status_code == 403     # Origin
+        assert other.running()
+        r = c.post("/ide/%s/__wpk/make-room" % be.key, headers=origin,
+                   data={"stop": other.key, "back": "/ide/%s/?folder=/x" % be.key},
+                   follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/ide/%s/?folder=/x" % be.key
+        assert not other.running()
+    finally:
+        c.__exit__(None, None, None)
+
+
 def test_an_unknown_server_is_404_and_starts_nothing(short_home, tmp_path):
     c, be, origin, tok = _web_client(short_home, tmp_path)
     try:
@@ -758,9 +781,11 @@ def test_max_servers_stops_the_least_recently_used_idle_one(short_home, tmp_path
         a.last, b.last = 1.0, 2.0                       # a is the older one
         await bs.ensure(d)
         assert not a.running() and b.running() and d.running()
-        b.clients = d.clients = 1                       # both in use: no room
-        with pytest.raises(IdeUnavailable, match="max_servers"):
+        b.clients, d.clients = 1, 2                     # both in use: no room
+        with pytest.raises(IdeUnavailable, match="max_servers") as e:
             await bs.ensure(a)
+        assert sorted((h["target"], h["why"]) for h in e.value.holders) == [
+            ("/b", ["1 tab open"]), ("/d", ["2 tabs open"])]
         b.clients = d.clients = 0
     try:
         asyncio.run(run())

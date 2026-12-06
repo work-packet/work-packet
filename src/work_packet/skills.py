@@ -13,7 +13,6 @@ packet is made (``project.install_skills``; off with ``[skills] install = false`
 
 import os
 import shlex
-import shutil
 import sys
 
 from . import fsutil
@@ -200,10 +199,12 @@ this session changed things. Then, in the packet's folder:
 
 
 def command():
-    """How the skill runs ``wpk checkpoint``: ``wpk`` if it is on the PATH, else
-    this Python's ``-m work_packet``."""
-    if shutil.which("wpk"):
-        return "wpk checkpoint"
+    """How the skill runs ``wpk checkpoint``: by absolute path, as the hooks do, since
+    the session's PATH may not have ``wpk`` (direnv unloads it outside the repo
+    it came from). The ``wpk`` script beside this Python, else its ``-m work_packet``."""
+    exe = os.path.join(os.path.dirname(sys.executable), "wpk")
+    if os.path.isfile(exe) and os.access(exe, os.X_OK):
+        return "%s checkpoint" % shlex.quote(exe)
     return "%s -m work_packet checkpoint" % shlex.quote(sys.executable)
 
 

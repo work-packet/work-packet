@@ -17,7 +17,7 @@ It lives in two places over a packet's life:
 
 | Phase | Where the detail is | Shape | Who reads it |
 |---|---|---|---|
-| **Active**: the packet is on the board | the run record, `~/.work-packet/runs/<id>/` | files, as today: `journal.jsonl`, `steps/NNNN/`, `tasks/`, `state/`, the private git repo | the executor, the dashboard, the TUI and CLI |
+| **Active**: the packet is on the board | the run record, `~/.wpk/runs/<id>/` | files, as today: `journal.jsonl`, `steps/NNNN/`, `tasks/`, `state/`, the private git repo | the executor, the dashboard, the TUI and CLI |
 | **Harvested**: the packet is off the board (closed and archived, or discarded) | the **history store**, owned by the server (wpkd) | an archive per packet, plus a database built from the archives | the dashboard, the TUI and CLI, `wpk stats`, the token dashboard |
 
 The card is unaffected throughout. It travels, and its `Record:`
@@ -163,7 +163,7 @@ A harvested packet can be reopened (`reopened`, `packet-card.md` §4.4):
 |---|---|---|
 | H1 | Retention defaults for diffs and transcripts | Diffs 1 year, transcripts 90 days; set per host |
 | H2 | Redact secrets from transcripts at harvest (patterns, known tokens)? | Yes for known credential patterns; transcripts are also the first thing expired |
-| H3 | Who owns the history store when wpkd isn't running (CLI-only use)? | The same files under `~/.work-packet/history/`; `wpk` harvests on its own when the server is absent |
+| H3 | Who owns the history store when wpkd isn't running (CLI-only use)? | The same files under `~/.wpk/history/`; `wpk` harvests on its own when the server is absent |
 | H4 | Harvest active packets' metrics continuously too, so the database is always complete? | Yes, metrics only: the database gets rows as steps commit, marked provisional until harvest. The token dashboard then needs one source |
 | H5 | Do sub-packets that were requests to another server appear in the requester's history? | As a row with the delegate's outcome and cost from its `result` entry, and a link; their detail stays on the other server |
 

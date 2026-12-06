@@ -8,7 +8,7 @@ For each registered project:
    ``Migrated-From:`` trailer. Spawned children get cards under
    ``runs/<root>/sub/``. Re-running merges: entries already on the card are
    kept, new ones are added, and front matter someone edited is not touched.
-2. ``~/.work-packet/runs/<id>`` is linked to each packet directory.
+2. ``~/.wpk/runs/<id>`` is linked to each packet directory.
 3. Each packet's run goes to the history store: harvested (archive, load,
    verify) when the project is finished, loaded provisionally when it is
    still active.

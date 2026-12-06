@@ -18,7 +18,7 @@ Two kinds of path name a file:
 Everything else of wpk's (status, memento, journal, mailbox, other runs) is
 not reachable. In the folder every file may be edited but those under a
 hidden directory (``.git``, ``packages``, ...), which are read-only, and
-wpk's own (``.work-packet``, ``.studio``, a legacy project's ``packets/``
+wpk's own (``.wpk``, ``.studio``, a legacy project's ``packets/``
 and ``project.toml``), which are not reachable.
 """
 
@@ -33,7 +33,7 @@ from . import kinds, model, watch
 
 WP = "wp:"
 PLAN = ("outline.md", "questions.md", "notes")
-WPK_OWN = (".work-packet", model.DIR) + watch.TOP_EXCLUDE    # never reachable at the top
+WPK_OWN = (".wpk", ".work-packet", model.DIR) + watch.TOP_EXCLUDE    # never reachable at the top
 LIST_MAX = 2000             # entries of one directory listed
 MARKUP = ("{++", "{--", "{~~", "{>>", "{==")
 

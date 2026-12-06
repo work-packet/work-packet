@@ -98,7 +98,7 @@ def test_paths_stay_in_the_folder(board, tmp_path):
     folder = layout.packet_folder(e["path"])
     (tmp_path / "secret.md").write_text("secret")
     os.symlink(tmp_path / "secret.md", os.path.join(folder, "link.md"))
-    for bad in ("../secret.md", "link.md", ".work-packet/project.toml", "/etc/passwd",
+    for bad in ("../secret.md", "link.md", ".wpk/project.toml", "/etc/passwd",
                 ".studio/studio.json"):
         assert c.get(base + "/file", params={"path": bad}).status_code == 404, bad
         assert _post(c, base + "/pin", tok, {"path": bad}).status_code == 400, bad

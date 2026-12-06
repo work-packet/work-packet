@@ -34,7 +34,7 @@ Type in the conversation pane and Send (Ctrl+Enter). The agent:
 
 - works in the packet folder, with the packet's model and step budget per
   turn, the project's tools and Bash allowlist, and write access;
-- cannot change wpk's own files (`.work-packet/`), which the run's
+- cannot change wpk's own files (`.wpk/`), which the run's
   record lives in;
 - is told, at each turn, what is on the canvas and which files *you*
   changed since its last turn (in the studio, an IDE or a shell), so it

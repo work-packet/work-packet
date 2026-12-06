@@ -24,7 +24,7 @@ its answer are all complete as a single file.
   uart-overrun/            only if the packet owns a workspace: scratch files, a clone
   uvm-versions.wp.md       a question; no folder, ever
   archive/2026-10/         closed cards, out of the way
-~/.work-packet/runs/<id>/  the run record: steps, transcripts, memento, plan.
+~/.wpk/runs/<id>/  the run record: steps, transcripts, memento, plan.
                            For machines and the dashboard; ids are fine here
 ```
 
@@ -147,7 +147,7 @@ directory around it.
                           │ names                 │ id
                           ▼                       ▼
                     the workspace           the run record
-                (your clone, the folder   (~/.work-packet/runs/<id>/:
+                (your clone, the folder   (~/.wpk/runs/<id>/:
                  beside the card, none)    steps, transcripts, plan, memento)
 ```
 
@@ -166,7 +166,7 @@ directory around it.
   agent sends are sub-packets of the packet it is working on.
 
 **Two namespaces.** People see `~/packets/`, cards by name. Machines
-use `~/.work-packet/` (today's runner home), keyed by id. A packet an
+use `~/.wpk/` (today's runner home), keyed by id. A packet an
 agent makes for another agent lives in the machine area; people reach it
 through `wpk` and the dashboard by name, and it is shown under its
 parent. It moves into `~/packets/` only when a person asks to keep it.
@@ -494,7 +494,7 @@ are JSON. The `Cost:` trailer on a result is a summary copied from
 there, for people. Statistics (`wpk stats`, the token dashboard) read
 the record and never scrape cards.
 
-**The index makes it fast.** `~/.work-packet/index.db` (SQLite, from
+**The index makes it fast.** `~/.wpk/index.db` (SQLite, from
 the standard library) holds each card's JSON form and its record's
 summary, keyed by id, and is refreshed when a card's size or mtime
 changes. `wpk ls`, the home screen and the dashboard query it. It is a
@@ -510,9 +510,9 @@ cache: deleting it costs one scan.
 | `~/packets/<name>/` | the packet's own workspace, when it has one: scratch files (`work: folder`), collected copies, or a clone the runner made for a packet created from a URL | you, `wpk cd`, the IDE |
 | `~/packets/archive/<yyyy-mm>/` | closed cards (and their folders), moved by `wpk done` or after N days | rarely |
 | anywhere else | a card you keep in a repo, a share or Downloads; `wpk` finds it through the index, or `wpk get <path>` adds it | you |
-| `~/.work-packet/runs/<id>/` | the run record: `journal.jsonl`, `steps/`, `tasks/`, `memento.md`, `state/` (plan, notes), `mailbox/`, `.lease`, `.pending/`, and `sub/<name>.wp.md` for sub-packets made by agents | the runner, the dashboard |
-| `~/.work-packet/index` | a cache: id → card path, name, state, last seen by you | tools; rebuilt by a scan |
-| `~/.work-packet/history/` | the history store: execution detail of packets that have left the board, as an archive per packet plus a database (`docs/run-history.md`) | the dashboard, `wpk stats`, `wpk history` |
+| `~/.wpk/runs/<id>/` | the run record: `journal.jsonl`, `steps/`, `tasks/`, `memento.md`, `state/` (plan, notes), `mailbox/`, `.lease`, `.pending/`, and `sub/<name>.wp.md` for sub-packets made by agents | the runner, the dashboard |
+| `~/.wpk/index` | a cache: id → card path, name, state, last seen by you | tools; rebuilt by a scan |
+| `~/.wpk/history/` | the history store: execution detail of packets that have left the board, as an archive per packet plus a database (`docs/run-history.md`) | the dashboard, `wpk stats`, `wpk history` |
 
 Workspaces you already have stay where they are. A packet attached to
 your clone gets no folder; its card names the clone in `work:`, and the
@@ -935,7 +935,7 @@ inputs:
   ten packets is stored once.
 - **Stores are host configuration, not card data.** Each host lists the
   stores it can reach, in order: the local cache
-  (`~/.work-packet/blobs/`), a team share (`/proj/wpk-blobs`), an S3 or
+  (`~/.wpk/blobs/`), a team share (`/proj/wpk-blobs`), an S3 or
   R2 bucket, the hub. Resolving a blob tries them in turn. A card may
   carry a hint (`at: s3://fw-blobs`), but never credentials.
 - **`wpk attach <name> <files…>`** hashes each file, puts it in the
@@ -1263,7 +1263,7 @@ states, or where any of it lives except `~/packets/`.
 | `interaction.md` | Questions and answers are mirrored into the card as entries. The run record keeps the `handoff` journal record as now |
 | `completion-report.md` | `report.md` stays the long form in the run record; its `outcome` and `deliverables` also become the `result` entry's trailers |
 | `ergonomics.md` §4 | The verbs carry over, plus `ask` (new meaning), `reply`, bare `wpk`; `status` becomes `show` and the home screen |
-| `spec.md` v0.2 | The packet directory becomes the run record, keyed by id, under `~/.work-packet/runs/`. Its file contract is otherwise unchanged. WPIDs: new packets get ULIDs; existing UUIDs remain valid ids |
+| `spec.md` v0.2 | The packet directory becomes the run record, keyed by id, under `~/.wpk/runs/`. Its file contract is otherwise unchanged. WPIDs: new packets get ULIDs; existing UUIDs remain valid ids |
 | `boards.md` | A board is a saved filter (tags, `to`, origin); children no longer need to stay on their root's board, but are shown under it by default |
 | Code | new `card.py` (parse, write, append, merge, derive state); `wpk check` learns cards; the executor writes entries in `_apply`; `requests.py` becomes delivery plus wake; `registry.py`/`views.py` read the index; `dash/data.py` renders the thread |
 

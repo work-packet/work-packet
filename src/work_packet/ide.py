@@ -9,7 +9,7 @@ its tasks (labels starting ``wpk: ``) and a few settings, and keeps anything
 else you added. It writes only when its part changed.
 
 A packet-layout packet (docs/run-binding-v1.md) opens as its packet folder,
-the one holding ``.work-packet/``: steps work in it, so it is what you edit.
+the one holding ``.wpk/``: steps work in it, so it is what you edit.
 wpk writes no workspace file for it.
 """
 

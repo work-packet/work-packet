@@ -36,7 +36,7 @@ the studio, wpk records the session as one step.
   `{==highlight==}{>>why<<}`. When asked to deal with it, make the change
   each item asks for and remove the item; leave an item you disagree with
   and say why in your reply.
-- **Do not touch wpk's files.** `.work-packet/` (and in an old project
+- **Do not touch wpk's files.** `.wpk/` (and in an old project
   `packets/` and `project.toml`) is the run's record; edits there are
   refused. `.studio/` is the studio's own state.
 - **Ask when it matters.** If the request is unclear in a way that changes

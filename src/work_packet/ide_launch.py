@@ -26,6 +26,7 @@ Stdlib only: ``sched/ide_job.py`` imports it on the exec host.
 import json
 import os
 import secrets
+import sys
 import time
 
 KEEP_LINES = 2000           # read at most this many lines from the end of a history file
@@ -45,6 +46,23 @@ def env(launch_id, key):
     """What the server's process gets. Packet identity is not here: one
     server can serve several packets, and the opens decide later."""
     return {ENV_LAUNCH: launch_id, ENV_KEY: key}
+
+
+def server_env(launch_id=None, key=None, base=None):
+    """The whole environment the server starts with: ``base`` (else ours) without
+    the launcher's direnv state, this Python's folder first on PATH, and the
+    launch's identity when there is one. A terminal in the server inherits it; with
+    the launcher's ``DIRENV_*`` there, its direnv hook unloads that repo's .envrc
+    outside the repo, taking ``wpk`` off the PATH with it."""
+    out = {k: v for k, v in (os.environ if base is None else base).items()
+           if not k.startswith("DIRENV_")}
+    bindir = os.path.dirname(sys.executable)
+    path = [p for p in out.get("PATH", "").split(os.pathsep) if p]
+    if path[:1] != [bindir]:
+        out["PATH"] = os.pathsep.join([bindir] + path)
+    if launch_id:
+        out.update(env(launch_id, key))
+    return out
 
 
 def _append(path, rec):

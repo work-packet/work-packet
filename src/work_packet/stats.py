@@ -180,8 +180,8 @@ def _fill(d, meta, final):
 
 def packet_steps(project, pkt):
     """Every step folder of a packet that has a ``meta.json``."""
-    import json
-    out, committed = [], None
+    from . import registry, stepcache
+    out, committed, h = [], None, registry.home()
     try:
         names = sorted(os.listdir(pkt.steps_dir))
     except OSError:
@@ -191,6 +191,10 @@ def packet_steps(project, pkt):
         if not m:
             continue
         d = os.path.join(pkt.steps_dir, n)
+        s = stepcache.get(h, "stats", d)
+        if s is not None and s.project == project:      # finished: read once
+            out.append(s)
+            continue
         try:
             meta = fsutil.load_json(os.path.join(d, "meta.json"))
         except (OSError, ValueError):
@@ -224,6 +228,14 @@ def packet_steps(project, pkt):
             diff_lines=_diff_lines(_read(os.path.join(d, "state.diff"))),
             end=meta.get("end"), dir=d, quota=quota or None, route=_route(meta),
             basis=basis_of(meta), worker=meta.get("worker") or "agent"))
+        if m.group(2):
+            final = "failed" in meta
+        else:
+            if committed is None:
+                committed = _committed(pkt)
+            final = int(m.group(1)) <= committed
+        if final:
+            stepcache.put(h, "stats", d, out[-1])
     # A failed attempt that left no item belongs to the item its step committed.
     done = {s.step: s.item for s in out if not s.failed}
     for s in out:

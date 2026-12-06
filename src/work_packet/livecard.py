@@ -41,7 +41,7 @@ def mark(journal_path):
 
 def _entry_of(run_dir, h=None):
     """The registry entry of the project holding run directory ``run_dir``
-    (``<project>/packets/<wpid>`` or ``.work-packet/runs/<wpid>``), or None."""
+    (``<project>/packets/<wpid>`` or ``.wpk/runs/<wpid>``), or None."""
     from . import layout, registry
     proj = layout.project_of_runs(os.path.dirname(run_dir))
     if proj is None:

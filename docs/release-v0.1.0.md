@@ -18,11 +18,17 @@ release-authority switch picks the forge.
 | Docs workflow | `.forgejo/workflows/docs.yml` uploads artifact `docs-work-packet-work-packet` |
 | README / pyproject | install line, docs link, `Documentation` project URL |
 
-## Next (the user does these)
+## Outcome (2026-11-24): released
 
-1. Review and commit the changes; push `main`. Check both CI runs and the Docs
-   run are green, and that dvkit.org/work-packet/work-packet/ appears.
-2. `git tag v0.1.0 && git push origin v0.1.0` (Forgejo; the sync mirrors the tag
-   to GitHub, whose publish job uploads to PyPI).
-3. Check https://pypi.org/project/work-packet/ and `pip install 'work-packet[dash]'`
-   in a clean venv.
+- `main` at `e1373ea`, green on both forges. Two CI fixes were needed after the
+  first push: the identifier check now skips all of `.forgejo/workflows/`
+  (docs.yml carries the pattern), and the wheel check uses `zipfile` (under
+  pipefail, `unzip -l | grep -q` fails on SIGPIPE).
+- Tag `v0.1.0` on `e1373ea`: GitHub CI published to PyPI; Forgejo's tag build
+  passed and its publish job skipped, as the switch intends.
+- https://pypi.org/project/work-packet/0.1.0/ installs cleanly with `[dash]`,
+  includes `dash/vendor/`, and `wpk --help` runs.
+- Docs live at https://dvkit.org/work-packet/work-packet/.
+
+Next release: bump `version_info` in `src/work_packet/__about__.py`, push
+`main`, then tag `vX.Y.Z` to match.

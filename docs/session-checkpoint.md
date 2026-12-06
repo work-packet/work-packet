@@ -27,7 +27,7 @@ with very little extra effort from the person or the model.
 | # | Question | Decision |
 |---|----------|----------|
 | D1 | Does a human checkpoint update the memento (what an autonomous run resumes from)? | Only when the checkpoint gives an explicit next action. A plain status note never redirects the next autonomous step. |
-| D2 | Should backstops that read the transcript be on by default? | **No.** One opt-in setting covers every session: `sessions_scribe` in the board's IDE config, next to `sessions_poll_s`. There is no per-packet setting. The board's home defaults to `~/.work-packet` (`WPK_HOME`), so for most users this one setting is effectively global. Until it is turned on, wpk keeps monitoring's rule of never reading session content. The board's owner can also switch it on and off in the dash, under any VS Code sessions table (§6, step 7). |
+| D2 | Should backstops that read the transcript be on by default? | **No.** One opt-in setting covers every session: `sessions_scribe` in the board's IDE config, next to `sessions_poll_s`. There is no per-packet setting. The board's home defaults to `~/.wpk` (`WPK_HOME`), so for most users this one setting is effectively global. Until it is turned on, wpk keeps monitoring's rule of never reading session content. The board's owner can also switch it on and off in the dash, under any VS Code sessions table (§6, step 7). |
 | D3 | Is the card's one line enough? | Probably not. Add a second line for the next action (§5). |
 
 ## 3. One way to write state: `wpk checkpoint`

@@ -68,11 +68,11 @@ def test_tree_mapping(pk):
     assert kids[0]["wpid"] == kid and kids[0]["children"][0]["name"] == "Plan"
     top = [n["name"] for n in t["files"]]
     assert "src" in top and "sr.wp.md" in top
-    assert not {".work-packet", ".git", "node_modules", ".studio"} & set(top)
+    assert not {".wpk", ".git", "node_modules", ".studio"} & set(top)
     shown = [n for n in tree.tree(e, e["root"], show_hidden=True)["files"]]
     assert {n["name"]: n.get("hidden") for n in shown if n["dir"]} == {
         ".claude": True, ".git": True, "node_modules": True, "src": None}
-    assert ".work-packet" not in [n["name"] for n in shown]
+    assert ".wpk" not in [n["name"] for n in shown]
     assert [n["path"] for n in tree.listing(e, e["root"], "src")] == ["src/cli.py"]
 
 
@@ -88,7 +88,7 @@ def test_resolve_access(pk):
     assert r(".git/config")[1] == "read"
     assert r(".github/workflows/ci.yml")[1] == "edit"
     for bad in ("wp:state/../status.md", "wp:status.md", "wp:journal", "../x",
-                ".work-packet/project.toml", ".studio/studio.json", "src/../../x", "",
+                ".wpk/project.toml", ".studio/studio.json", "src/../../x", "",
                 "wp:child/%s/state/x" % ("0" * 8 + kid[8:]), "wp:state/a\0b"):
         with pytest.raises(tree.TreeError):
             r(bad)
@@ -137,7 +137,7 @@ def test_watcher_sees_state(pk):
     now = [100.0]
     w = model.watcher(e, e["root"], clock=lambda: now[0])
     assert "wp:state/outline.md" in w.stats and "src/cli.py" in w.stats
-    assert not any(p.startswith(".work-packet") for p in w.stats)
+    assert not any(p.startswith(".wpk") for p in w.stats)
     p = os.path.join(run, "state", "outline.md")
     w.agent_wrote(p)                                        # the agent's absolute path
     with open(p, "a") as fp:

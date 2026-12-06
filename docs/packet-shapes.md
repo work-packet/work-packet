@@ -589,7 +589,7 @@ The user's only ongoing job is to write the brief and answer questions.
 
 | # | Question | Suggested default |
 |---|---|---|
-| Q1 | Store location: `~/packets/` or under the runner home `~/.work-packet/packets/`? | `~/packets/<slug>/`: readable, and the same with or without a runner. The runner keeps only its index |
+| Q1 | Store location: `~/packets/` or under the runner home `~/.wpk/packets/`? | `~/packets/<slug>/`: readable, and the same with or without a runner. The runner keeps only its index |
 | Q2 | Should `wpk work` in a directory with no packet create one without asking? | Ask for one line (the brief). An empty brief makes the packet a bookmark, titled after the directory or branch |
 | Q3 | Does the in-place runner lock the user out, or always split? | Lock by default, as now. `--split` when you want to keep working. Revisit after use |
 | Q4 | Does a failing-test packet carry the log excerpt inline? | Inline in the brief (a few KB); anything larger is a link |

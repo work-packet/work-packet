@@ -271,7 +271,13 @@ allow    = []                # tailnet logins; empty = this node's owner
 tls      = "off"             # off | tailscale | self-signed | {cert=…, key=…}
 extra_hosts = []             # more Host names to accept (e.g. a CNAME)
 listen   = ""                # "unix": $WPK_HOME/run/wpkd.sock (dir 0700) instead of 127.0.0.1
+channel  = true              # steps on any host send their DFM runs here (docs/dfm-relay-plan.md)
+channel_port = 0             # the channel's TCP port, on every address; 0: any free one
 ```
+
+The channel is TLS 1.3 with both certificates pinned. Only a holder of
+`$WPK_HOME/channel/client.key` gets past the handshake. Its address goes
+into `server.json` as `"channel"`.
 
 `listen = "unix"` is for a shared host such as a login node, where a TCP
 port on 127.0.0.1 is open to every user there (docs/scheduler.md §7.1).
@@ -363,7 +369,7 @@ is served under `/sc/<token>/<path>`:
 - `<token>` is a random capability for one folder (`studio/content.py`),
   issued when a studio opens and revoked when it closes (12 h at most).
   The guard checks it in place of a login: a sandboxed frame has no
-  cookies. Only GET and HEAD. Dot-directories (`.work-packet`, `.git`)
+  cookies. Only GET and HEAD. Dot-directories (`.wpk`, `.git`)
   and links out of the folder are not served.
 - Every answer carries `Content-Security-Policy: sandbox allow-scripts
   allow-popups allow-downloads; default-src 'self' data: blob:

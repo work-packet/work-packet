@@ -403,7 +403,7 @@ class Backend:
             self.proc = subprocess.Popen(self.with_desktop(argv), stdin=subprocess.DEVNULL,
                                          stdout=out,
                                          stderr=subprocess.STDOUT, start_new_session=True,
-                                         env=dict(os.environ, **ide_launch.env(lid, self.key)))
+                                         env=ide_launch.server_env(lid, self.key))
         except OSError as e:
             ide_launch.update(self.home, self.key, lid, ended=time.time())
             raise IdeUnavailable("cannot start %s: %s" % (argv[0], e)) from None
@@ -620,14 +620,18 @@ class Backend:
                 await loop.run_in_executor(None, self._stop_now)
 
     def _busy(self):
-        """An agent (claude, codex) runs in this desk's server: idle stop leaves
-        it be (docs/ide-direct-server-plan.md §6)."""
+        """An agent (claude, codex) works in this desk's server: idle stop leaves
+        it be (docs/ide-direct-server-plan.md §6). One that has written nothing
+        to its terminal for ``[ide] idle_minutes`` sits at its prompt: it does
+        not hold the server."""
         if not self._scans():
             return False
+        since = time.time() - 60.0 * float(self.cfg.get("idle_minutes") or 60)
         kids = ide_stranded._children()
-        n = sum(ide_stranded.agents_under(s["pid"], kids) for s in ide_stranded.servers(self.key))
+        n = sum(ide_stranded.agents_active(s["pid"], since, kids)
+                for s in ide_stranded.servers(self.key))
         if n and not self._busy_logged:
-            log.info("VS Code's server %s is idle, but %d agent session(s) run in it: "
+            log.info("VS Code's server %s is idle, but %d agent session(s) work in it: "
                      "it keeps running", self.key, n)
         self._busy_logged = bool(n)
         return bool(n)
@@ -699,6 +703,15 @@ class IdeWaiting(IdeUnavailable):
 
 class IdeGetting(IdeWaiting):
     """No VS Code release here yet: one is being got."""
+
+
+class IdeFull(IdeUnavailable):
+    """``[ide] max_servers`` run and none is idle: the page lists them, each
+    with why it is held, to stop one."""
+
+    def __init__(self, msg, holders=()):
+        super().__init__(msg)
+        self.holders = list(holders)
 
 
 class IdeStuck(IdeUnavailable):
@@ -1185,13 +1198,24 @@ class Backends:
             while len(others) >= limit:
                 now = self._clock()
                 loop = asyncio.get_running_loop()
-                idle = [b for b in others
-                        if b.clients == 0 and now - b.forwarded > FORWARD_HOLD_S and
-                        not await loop.run_in_executor(None, b._busy)]
+                held = {}
+                for b in others:
+                    why = []
+                    if b.clients:
+                        why.append("%d tab%s open" % (b.clients, "s" if b.clients > 1 else ""))
+                    if now - b.forwarded <= FORWARD_HOLD_S:
+                        why.append("a forwarded page was used in the last %d minutes"
+                                   % (FORWARD_HOLD_S // 60))
+                    if await loop.run_in_executor(None, b._busy):
+                        why.append("an agent is working in it")
+                    held[b] = why
+                idle = [b for b in others if not held[b]]
                 if not idle:
-                    raise IdeUnavailable("%d VS Code servers are in use, by tabs or agent "
-                                         "sessions ([ide] max_servers); close one and reload"
-                                         % len(others))
+                    raise IdeFull("%d VS Code servers are in use, by tabs or agent "
+                                  "sessions ([ide] max_servers); close one and reload"
+                                  % len(others),
+                                  [{"key": b.key, "target": self.target(b.key) or b.key,
+                                    "why": held[b]} for b in others])
                 lru = min(idle, key=lambda b: b.last)
                 log.info("stopping VS Code's server %s to make room", lru.key)
                 await asyncio.get_running_loop().run_in_executor(None, lru._stop_now)
@@ -1455,6 +1479,57 @@ agent sessions would be cut off from you.</p>
 """
 RESTART = "/__wpk/restart"
 
+FULL = """<!doctype html><html><head><meta charset="utf-8"><title>Too many VS Code servers</title></head>
+<body style="font: 15px system-ui, sans-serif; margin: 3em; color: #444">
+<h1 style="font-size: 20px">Too many VS Code servers</h1>
+<p>%(why)s. Stop one to open this one. Stopping a server closes its tabs and
+ends what runs in its terminals, agent sessions too.</p>
+<table style="border-collapse: collapse">%(rows)s</table>
+<p><a href="%(back)s">Try again</a></p>
+</body></html>
+"""
+FULL_ROW = """<tr><td style="padding: .4em 1em .4em 0"><code>%(target)s</code></td>
+<td style="padding: .4em 1em .4em 0">%(why)s</td>
+<td><form method="post" action="%(base)s/__wpk/make-room" style="margin: 0"%(confirm)s>
+<input type="hidden" name="stop" value="%(key)s"><input type="hidden" name="back" value="%(back)s">
+<button>Stop it</button></form></td></tr>"""
+MAKE_ROOM = "/__wpk/make-room"
+
+
+def full_page(e, backend, back):
+    """The page for ``IdeFull``: each server holding a place, why, and a button
+    to stop it. A held one asks first."""
+    rows = []
+    for h in e.holders:
+        held = bool(h["why"])
+        rows.append(FULL_ROW % {
+            "target": html.escape(h["target"]), "key": html.escape(h["key"]),
+            "why": html.escape("; ".join(h["why"]) or "idle"),
+            "base": backend.base, "back": html.escape(back),
+            "confirm": ' onsubmit="return confirm(\'It is in use (%s). Stop it anyway?\')"'
+                       % html.escape("; ".join(h["why"]).replace("'", "")) if held else ""})
+    return FULL % {"why": html.escape(str(e)), "rows": "".join(rows), "back": html.escape(back)}
+
+
+async def make_room(backends, backend, request):
+    """``POST <base>/__wpk/make-room`` from the too-many page: stop server
+    ``stop`` (in use or not: the page asked), back to the page asked for."""
+    from starlette.responses import RedirectResponse, Response
+    if request.method != "POST":
+        return Response(status_code=405)
+    form = await request.form()
+    back = str(form.get("back") or "")
+    if not (back == backend.base or back.startswith(backend.base + "/")) or "\\" in back:
+        back = backend.base + "/"
+    victim = backends.servers.get(str(form.get("stop") or ""))
+    if victim is not None and victim is not backend:
+        async with backends._lock:
+            if victim.running():
+                log.warning("VS Code's server %s: stopped from the too-many page, for %s",
+                            victim.key, backend.key)
+                await asyncio.get_running_loop().run_in_executor(None, victim._stop_now)
+    return RedirectResponse(back, status_code=303)
+
 GONE = ("404 this VS Code page is not open on the board; open it again from "
         "the project's page\n")
 
@@ -1506,6 +1581,8 @@ async def proxy_http(backends, request):
         return await mint_key(backend, request)
     if request.url.path == backend.base + RESTART:
         return await restart_page(backends, backend, request)
+    if request.url.path == backend.base + MAKE_ROOM:
+        return await make_room(backends, backend, request)
     ext = ext_resource_url(request.scope.get("raw_path", b"").decode("latin-1")
                            or request.url.path)
     if ext and request.method in ("GET", "HEAD"):
@@ -1522,6 +1599,10 @@ async def proxy_http(backends, request):
         back = request.url.path + ("?" + request.url.query if request.url.query else "")
         return HTMLResponse(STUCK % {"why": html.escape(str(e)), "base": backend.base,
                                      "back": html.escape(back)}, status_code=503)
+    except IdeFull as e:
+        from starlette.responses import HTMLResponse
+        back = request.url.path + ("?" + request.url.query if request.url.query else "")
+        return HTMLResponse(full_page(e, backend, back), status_code=503)
     except IdeUnavailable as e:
         return PlainTextResponse("503 %s\n" % e, status_code=503)
     backend.last = backend._clock()

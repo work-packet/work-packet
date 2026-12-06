@@ -10,6 +10,10 @@ to ``$WPK_HOME/runs/dfm/<sid>.jsonl``; the pages fold those journals
 before the run's ``run.end``, which is what marks a run lost.
 
 Nothing is ever sent back: a producer that misbehaves loses its connection.
+
+A step's runner relays its own runs instead (``dfmrelay.py``,
+docs/dfm-relay-plan.md): the same lines arrive through ``Relayed``, over the
+channel (``dash/channel.py``) or, after the step, from the step's file.
 """
 
 import asyncio
@@ -34,6 +38,8 @@ KEEP_RUNS = 200             # journals kept, newest first ...
 KEEP_DAYS = 30              # ... and none older than this
 SUN_PATH_MAX = 107
 SID_RE = re.compile(r"^[0-9A-Za-z_-]{8,64}$")
+KEY_RE = re.compile(r"^[0-9A-Za-z_.-]{8,128}$")
+SEQS_KEPT = 4096            # runs whose last seq is remembered, against resent lines
 
 
 def journal_dir(home):
@@ -43,6 +49,26 @@ def journal_dir(home):
 def journal(home, sid):
     """The journal of run ``sid``, or None when ``sid`` is not a stream id."""
     return os.path.join(journal_dir(home), sid + ".jsonl") if SID_RE.match(sid or "") else None
+
+
+def relay_offset_path(home, key):
+    return os.path.join(journal_dir(home), "relay", key + ".off")
+
+
+def relay_offset(home, key):
+    """How much of relayed stream ``key`` (a step's ``dfm-events.jsonl``) is journaled."""
+    try:
+        with open(relay_offset_path(home, key)) as fp:
+            return int(fp.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def set_relay_offset(home, key, off):
+    from .. import fsutil
+    p = relay_offset_path(home, key)
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    fsutil.atomic_write(p, "%d\n" % off)
 
 
 def sock_path(home, env=None):
@@ -96,6 +122,13 @@ def prune(home, keep=KEEP_RUNS, days=KEEP_DAYS, now=None):
         with contextlib.suppress(OSError):
             aged.append((os.path.getmtime(os.path.join(d, n)), n))
     aged.sort(reverse=True)
+    rd = os.path.join(d, "relay")
+    with contextlib.suppress(OSError):
+        for n in os.listdir(rd):
+            p = os.path.join(rd, n)
+            with contextlib.suppress(OSError):
+                if now - os.path.getmtime(p) > days * 86400:
+                    os.unlink(p)
     gone = 0
     for i, (mt, n) in enumerate(aged):
         if i >= keep or now - mt > days * 86400:
@@ -122,6 +155,7 @@ class Collector:
         self.path = path or sock_path(home)
         self.server = None
         self.owner = {}             # sid -> the peer pid that first named it
+        self.seq = {}               # sid -> the last seq journaled (a relay resends)
         self.conns = set()
 
     async def start(self, export=True):
@@ -183,6 +217,8 @@ class Collector:
 class _Conn:
     """One producer connection: the journals it writes and the runs it has open."""
 
+    mark = True                     # conn.open / conn.close lines of our own
+
     def __init__(self, coll, peer):
         self.coll = coll
         self.peer = peer
@@ -204,6 +240,14 @@ class _Conn:
         if owner != self.peer:
             log.debug("dfm events: %s claimed by pid %s, owned by %s", sid, self.peer, owner)
             return True
+        seq = ev.get("seq")
+        if ev.get("src") == "dfm" and isinstance(seq, int) and not isinstance(seq, bool):
+            if seq <= self.coll.seq.get(sid, -1):
+                return True                     # resent after a reconnect: have it
+            self.coll.seq[sid] = seq
+            if len(self.coll.seq) > SEQS_KEPT:
+                for k in list(self.coll.seq)[:SEQS_KEPT // 2]:
+                    del self.coll.seq[k]
         fp = self.files.get(sid)
         if fp is None:
             if len(self.files) >= SIDS_PER_CONN:
@@ -215,7 +259,8 @@ class _Conn:
                 log.warning("dfm events: cannot write %s: %s", path, e)
                 return False
             self.files[sid] = fp
-            self._own(fp, sid, "conn.open", peer=self.peer)
+            if self.mark:
+                self._own(fp, sid, "conn.open", peer=self.peer)
         fp.write(raw.decode("utf-8", "replace").rstrip("\n") + "\n")
         fp.flush()
         if ev.get("ev") == "run.end":
@@ -230,8 +275,55 @@ class _Conn:
     def close(self, why):
         for sid, fp in self.files.items():
             with contextlib.suppress(OSError, ValueError):
-                if sid not in self.ended:
+                if sid not in self.ended and self.mark:
                     self._own(fp, sid, "conn.close", why=why)
                 fp.close()
             self.coll.owner.pop(sid, None)      # the run is over as far as we can see
         self.files = {}
+
+
+class Relayed(_Conn):
+    """A step runner's relayed stream ``key``: its runs' lines and its own
+    ``conn.open`` / ``conn.close``, byte for byte as in the step's file. The
+    runner saw the producers, so it marks them; a dropped channel is not a lost run."""
+
+    mark = False
+
+    def __init__(self, coll, key):
+        super().__init__(coll, "relay:" + key)
+        self.key = key
+        self.off = relay_offset(coll.home, key)
+
+    def feed(self, raw):
+        """One line of the stream, at ``self.off``. False drops it (as ``take``)."""
+        ok = self.take(raw)
+        self.off += len(raw)
+        return ok
+
+    def save(self):
+        for fp in self.files.values():
+            with contextlib.suppress(OSError, ValueError):
+                fp.flush()
+        set_relay_offset(self.coll.home, self.key, self.off)
+
+
+def ingest_file(home, key, path, coll=None):
+    """Journal what wpkd hasn't seen of a finished step's ``dfm-events.jsonl``
+    (spool kind ``dfm``: the channel was down at the end). Returns the lines taken."""
+    if not KEY_RE.match(key or ""):
+        raise ValueError("not a relay key: %r" % (key,))
+    os.makedirs(journal_dir(home), exist_ok=True)
+    rel = Relayed(coll or Collector(home), key)
+    n = 0
+    try:
+        with open(path, "rb") as fp:
+            fp.seek(rel.off)
+            for raw in fp:
+                if not raw.endswith(b"\n"):
+                    break                   # a torn last line: the runner died mid-write
+                rel.feed(raw)
+                n += 1
+    finally:
+        rel.save()
+        rel.close("ingested")
+    return n

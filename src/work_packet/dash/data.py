@@ -17,7 +17,7 @@ from urllib.parse import quote as urlquote
 
 from .. import (clock, frontmatter, lease as lease_mod, notes as notes_mod, procs as procs_mod,
                questions, registry, report as report_mod, schema, stats)
-from .. import archived, fsutil, layout, planning, views
+from .. import archived, fsutil, layout, planning, stepcache, views
 from ..packet import Packet
 from ..project import ProjectError, load_project
 from ..views import packets, relative
@@ -99,7 +99,7 @@ def steps(pkt):
     for r in pkt.journal().records:
         if r.get("type") == "step-failed":
             failed_why[(r.get("step"), r.get("run", r.get("attempt")))] = r.get("why")
-    out = []
+    out, h, committed = [], registry.home(), None
     try:
         names = os.listdir(pkt.steps_dir)
     except OSError:
@@ -110,6 +110,11 @@ def steps(pkt):
             continue
         n, failed = parsed
         sd = os.path.join(pkt.steps_dir, name)
+        rec = stepcache.get(h, "board", sd)
+        if rec is not None:             # a finished folder: read once (dash-scan-plan.md A)
+            rec["why"] = failed_why.get((n, failed)) if failed is not None else None
+            out.append(rec)
+            continue
         meta = _json(os.path.join(sd, "meta.json")) or {}
         if failed is not None:
             outcome = "failed"
@@ -128,7 +133,16 @@ def steps(pkt):
             "summary": _first_line(_read(os.path.join(sd, "summary.md"))),
             "why": failed_why.get((n, failed)) if failed is not None else None,
             "item": _item(sd, failed is not None),
+            "report": os.path.isfile(os.path.join(sd, "report.md")),
         })
+        if failed is not None:
+            final = "failed" in meta    # marked by executor._failed_meta
+        else:
+            if committed is None:
+                committed = stats._committed(pkt)
+            final = out[-1]["outcome"] == "committed" and n <= committed
+        if final:
+            stepcache.put(h, "board", sd, dict(out[-1], why=None))
     out.sort(key=lambda s: (s["n"], s["outcome"] != "failed", s["attempt"] or 0))
     done = {s["n"]: s["item"] for s in out if s["outcome"] == "committed"}
     for s in out:
@@ -315,8 +329,7 @@ def tasks(entry, nodes):
         if last and os.path.isfile(os.path.join(root["path"], "report.md")):
             report = "report.md"
         # The step that wrote it keeps it and a copy of its files (report.snapshot).
-        wrote = [s["dir"] for s in done
-                 if os.path.isfile(os.path.join(root["path"], "steps", s["dir"], "report.md"))]
+        wrote = [s["dir"] for s in done if s.get("report")]
         if report and wrote:
             report = "steps/%s/report.md" % wrote[-1]
         out.append({
@@ -344,7 +357,7 @@ def waits(nodes):
     from .. import requests, waiting
     ids = {n["wpid"] for n in nodes}
     stalled = []
-    for e in requests.entries():
+    for e in _per_build("requests", requests.entries):
         if e["state"] != "open" or e["from"]["wpid"] not in ids:
             continue
         d = requests.delegate_state(e)
@@ -376,11 +389,29 @@ def _hooks(entry):
     return sessionhooks.status(folder) if folder and os.path.isdir(folder) else None
 
 
-def _ide_cfg():
+_build = threading.local()           # .memo: what one board build reads once (``board``)
+
+
+def _per_build(key, fn):
+    """``fn()``, once per board build; each time outside one. The value is
+    shared, so callers only read it."""
+    memo = getattr(_build, "memo", None)
+    if memo is None:
+        return fn()
+    if key not in memo:
+        memo[key] = fn()
+    return memo[key]
+
+
+def _load_ide_cfg():
     try:
         return registry.load_config_file().get("ide") or {}
     except Exception:                   # noqa: BLE001: a bad config is reported elsewhere
         return {}
+
+
+def _ide_cfg():
+    return _per_build("ide_cfg", _load_ide_cfg)
 
 
 def session_items(entry):
@@ -611,18 +642,113 @@ def board(h=None, now=None, rows=None):
     """{column: [card]} for every registered project, plus projects that failed to load.
     Each card and each broken one names its ``board`` (docs/boards.md). Given a list,
     ``rows`` gets every packet of every project (``packet_rows``)."""
+    if getattr(_build, "memo", None) is not None:
+        return _board(h, now, rows)
+    _build.memo = {}
+    try:
+        return _board(h, now, rows)
+    finally:
+        _build.memo = None
+
+
+# --- cards kept between builds (docs/dash-scan-plan.md B) ---------------------------
+
+CARD_TTL_S = 60          # a kept card is rebuilt at least this often (relative times,
+                         # stale leases, presence that ages out, jobs whose process died)
+_cards = {}              # project name -> (entry, signature, built at, pickled (nodes, card),
+                         #                  its packets' folders)
+_cards_lock = threading.Lock()
+
+
+def _sig(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_mtime_ns, st.st_size, st.st_ino)
+
+
+def _home_sig(h):
+    """What cards read from the home: its config, the requests, the milestones
+    and the editor sessions (each folder's mtime: their writers replace files)."""
+    from .. import ide_sessions, milestones, requests
+    hh = h or registry.home()
+    md = milestones._dir(h)
+    try:
+        boards = sorted(n for n in os.listdir(md) if os.path.isdir(os.path.join(md, n)))
+    except OSError:
+        boards = []
+    return (_sig(os.path.join(hh, "config.toml")), _sig(requests.index_dir(h)), _sig(md),
+            tuple(_sig(os.path.join(md, b)) for b in boards),
+            _sig(ide_sessions.sessions_dir(hh)))
+
+
+def card_signature(entry, paths, home_sig):
+    """A few ``stat``s that change when the project's card would: its files, and
+    each packet's status, journal, steps, lease, pause and memento."""
+    from .. import jobs, presence
+    p = entry["path"]
+    out = [home_sig]
+    for f in ("project.toml", "kickoff.md", "prompt.md", presence.DIR, "jobs"):
+        out.append(_sig(os.path.join(p, f)))
+    out.append(_sig(planning.path_of(entry)))
+    out.append(_sig(layout.runs_dir(p)))
+    for d in paths:
+        for f in ("status.md", "journal.jsonl", "steps", ".lease", ".pause", "memento.md",
+                  "report.md"):
+            out.append(_sig(os.path.join(d, f)))
+    return tuple(out)
+
+
+def forget_cards(name=None):
+    """Drop the kept card of ``name`` (every card: None): something changed it."""
+    with _cards_lock:
+        if name is None:
+            _cards.clear()
+        else:
+            _cards.pop(name, None)
+
+
+def _kept_card(e, now, home_sig):
+    """``(nodes, card)``, kept while the project's signature holds and for at most
+    ``CARD_TTL_S``; a project with a step running is built every time."""
+    import time
+    t = time.monotonic()
+    with _cards_lock:
+        hit = _cards.get(e["name"])
+    if hit is not None and hit[0] == e and t - hit[2] < CARD_TTL_S and \
+            card_signature(e, hit[4], home_sig) == hit[1]:
+        return pickle.loads(hit[3])
+    nodes = tree(e, now)
+    paths = [n["path"] for n in nodes]
+    sig = card_signature(e, paths, home_sig)    # before card(): a write meanwhile is a miss
+    c = card(e, now, nodes)
+    if any(n["running"] for n in nodes):
+        with _cards_lock:
+            _cards.pop(e["name"], None)
+        return nodes, c
+    try:
+        blob = pickle.dumps((nodes, c), pickle.HIGHEST_PROTOCOL)
+    except (pickle.PicklingError, TypeError, AttributeError):
+        return nodes, c
+    with _cards_lock:
+        _cards[e["name"]] = (dict(e), sig, t, blob, paths)
+    return pickle.loads(blob)
+
+
+def _board(h, now, rows):
     now = now or clock.now()
     cols = {c: [] for c in COLUMNS}
     broken = []
     names = [b["name"] for b in registry.boards(h)]
+    home_sig = _home_sig(h)
     for e in archived.entries(h):
         on = registry.board_of(e, names)
         if not os.path.isdir(e["path"]):
             broken.append({"name": e["name"], "board": on, "why": "%s is missing" % e["path"]})
             continue
         try:
-            nodes = tree(e, now)
-            c = card(e, now, nodes)
+            nodes, c = _kept_card(e, now, home_sig)
         except (OSError, ValueError, KeyError) as ex:
             broken.append({"name": e["name"], "board": on, "why": str(ex)})
             continue
@@ -634,6 +760,7 @@ def board(h=None, now=None, rows=None):
             rows += packet_rows(e, on, nodes)
         cols[c["column"]].append(c)
     deadlines([c for v in cols.values() for c in v], h, now)
+    stepcache.sweep(h or registry.home())
     # Sleepers soonest first; the rest by name.
     far = now + timedelta(days=36500)
     for c in cols.values():
@@ -1153,7 +1280,7 @@ def work_doc(entry, rel):
         # The packet folder is the work, seen as work/<folder> as in a run.
         folder = layout.packet_folder(entry["path"])
         if len(parts) < 2 or parts[1] != os.path.basename(folder) or \
-                (len(parts) > 2 and parts[2] == layout.DOT):
+                (len(parts) > 2 and parts[2] in layout.DOTS):
             return None
         root = os.path.realpath(folder)
         p = os.path.realpath(os.path.join(folder, *parts[2:]))

@@ -47,7 +47,7 @@ wpk sched doctor           # can the pool run steps on its farm (a probe job)?
 ```
 
 A packet made with `--here` keeps its card (`<name>.wp.md`) and
-`.work-packet/` (settings, runs) at the folder's top, both hidden from git;
+`.wpk/` (settings, runs) at the folder's top, both hidden from git;
 the card is kept current as steps run. Plain `wpk new` still makes the v0.2
 layout.
 

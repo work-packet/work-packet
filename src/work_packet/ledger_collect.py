@@ -396,7 +396,7 @@ def read_codex_file(con, path, touched, user=None, stop=None):
 def _roots(home):
     """[(root, kind, entry)]: each project's run folders and checkout, longest
     first, for rules 5 and 6. The checkout is the packet folder for the packet
-    layout (``<folder>/.work-packet`` is the project), the project otherwise."""
+    layout (``<folder>/.wpk`` is the project), the project otherwise."""
     from . import layout, registry
     out = []
     for e in registry.entries(home):

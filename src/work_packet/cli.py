@@ -2701,7 +2701,7 @@ def _wpkd_pid(h, held, flag):
         st = read_state(h)
         if not st:
             return None, _err("wpkd is not running for %s" % h)
-        held, what = {"host": socket.gethostname(), "pid": st["pid"]}, "the board"
+        held, what = {"host": st.get("host") or socket.gethostname(), "pid": st["pid"]}, "the board"
     pid = int(held["pid"])
     if held.get("host") != socket.gethostname():
         return None, _err("%s for %s runs on host %s (pid %d); run `wpk serve %s` there"
@@ -2883,7 +2883,7 @@ def build_parser() -> argparse.ArgumentParser:
                    "the packet folder")
     p.add_argument("--here", action="store_true",
                    help="make the current directory (a clone, or any folder) the packet: "
-                   "the card and .work-packet/ go in it, and steps work in it")
+                   "the card and .wpk/ go in it, and steps work in it")
     p.add_argument("--packet", action="store_true",
                    help="the packet layout in --dir or ./<name>, as --here does")
     p.add_argument("--model", help="model for the root packet")
@@ -2919,7 +2919,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.set_defaults(func=cmd_start)
 
     p = sub.add_parser("convert", help="move a v0.2 project into the packet layout",
-                       description="Renames only: the project becomes <packet>/.work-packet/, "
+                       description="Renames only: the project becomes <packet>/.wpk/, "
                        "packets/ becomes runs/, the card goes to the packet folder. A tarball "
                        "is written first. Projects with repos are not converted yet.")
     p.add_argument("name")

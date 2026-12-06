@@ -126,14 +126,14 @@ def test_the_runs_files_are_refused(studio):
 
 
 def test_protected():
-    assert agentmod.protected("/f/.work-packet") == "/f/.work-packet"
+    assert agentmod.protected("/f/.wpk") == "/f/.wpk"
     assert agentmod.protected("/f/proj").split(os.pathsep) == ["/f/proj/packets",
                                                               "/f/proj/project.toml"]
 
 
 def test_pathhook_protect_rules(tmp_path, monkeypatch):
     from work_packet import pathhook
-    runs = tmp_path / "f" / ".work-packet"
+    runs = tmp_path / "f" / ".wpk"
     (runs / "packets" / "x" / "work").mkdir(parents=True)
     ev = lambda p: {"tool_name": "Write", "tool_input": {"file_path": str(p)},   # noqa: E731
                     "cwd": str(tmp_path / "f")}

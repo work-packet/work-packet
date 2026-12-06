@@ -91,16 +91,27 @@ def db_path(h=None):
     return os.path.join(registry.state_dir(h), "history", "history.db")
 
 
+_READY = set()          # (path, inode) whose schema this process has made sure of
+
+
 def connect(h=None, path=None):
     from . import registry
     registry.check_state_db(path or db_path(h), h, here=path is None)
     path = path or db_path(h)
     os.makedirs(os.path.dirname(path), exist_ok=True)
     con = sqlite3.connect(path)
+    try:
+        key = (path, os.stat(path).st_ino)
+    except OSError:
+        key = None
+    if key in _READY:                   # a page's read: no write transaction each time
+        return con
     con.execute("PRAGMA journal_mode=WAL")
     con.executescript(_SCHEMA)
     con.execute("INSERT OR IGNORE INTO meta VALUES ('schema', ?)", (str(SCHEMA_VERSION),))
     con.commit()
+    if key is not None:
+        _READY.add(key)
     return con
 
 
@@ -427,7 +438,9 @@ def load_archive(con, path):
 def rebuild(h=None):
     """Make the database again from the archives. Provisional rows (from
     active runs) are not in archives; ``sync`` adds them back."""
+    from . import registry
     path = db_path(h)
+    registry.check_state_db(path, h)        # connect(path=tmp) doesn't ask whose it is
     tmp = path + ".rebuild"
     for p in (tmp, tmp + "-wal", tmp + "-shm"):
         if os.path.exists(p):

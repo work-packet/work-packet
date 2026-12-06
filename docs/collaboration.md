@@ -159,7 +159,7 @@ being something the dashboard shows. `long-running.md`'s HELD state isn't needed
 Presence is a heartbeat record, not a lease. One file per source:
 
 ```
-<packet>/.work-packet/presence/<source-id>.json
+<packet>/.wpk/presence/<source-id>.json
   { "kind": "ide-web" | "ide-desktop" | "claude" | "codex" | "shell" | "studio" | "terminal",
     "host": "...", "pid": 1234, "launch": "<WPK_IDE_LAUNCH>", "session": "<sid>",
     "since": "...", "beat": "...", "turn": "working|waiting|asking|blocked|ended",

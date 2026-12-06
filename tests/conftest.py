@@ -1,6 +1,7 @@
 """Shared fixtures. ``make_project`` builds a project the way the executor will."""
 
 import os
+import tempfile
 import threading
 import uuid
 
@@ -10,10 +11,24 @@ import tomli_w
 from work_packet import frontmatter, journal
 from work_packet.packet import Packet, new_status
 
+# Never the host's ~/.wpk, not even between tests: a thread a test left running
+# may call registry.home() after the test's own WPK_HOME is undone, and the
+# first use of ~/.wpk renames the host's ~/.work-packet (docs/wpk-rename-plan.md).
+SESSION_HOME = os.environ["WPK_HOME"] = os.path.join(
+    tempfile.mkdtemp(prefix="wpk-test-home-"), ".wpk")
+
 NOW = "2026-10-21T18:00:00Z"
 ROOT = "3f0c9a2e-6d1b-4c61-9a57-0d5e7f1b2c3d"
 NS_WPK = uuid.UUID("6f0c3e1a-8b7d-5c2e-9f4a-1d3b5e7a9c0b")
 MODEL = "claude-haiku-4-5-20251001"
+
+
+@pytest.fixture(autouse=True)
+def _own_home(monkeypatch, tmp_path_factory):
+    """A test no fixture gave a home gets an empty one of its own, not the
+    session's (and never the host's ~/.wpk)."""
+    if os.environ.get("WPK_HOME") == SESSION_HOME:
+        monkeypatch.setenv("WPK_HOME", os.path.join(str(tmp_path_factory.mktemp("u")), ".wpk"))
 
 
 @pytest.fixture(autouse=True)
@@ -85,6 +100,16 @@ def _finish_livecard_flush():
     for t in threading.enumerate():
         if t.name.endswith("(flush)"):
             t.join(30)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_step_cache():
+    """Finished steps are kept by folder (stepcache.py); no test sees another's."""
+    yield
+    from work_packet import stepcache
+    from work_packet.dash import data
+    stepcache.clear()
+    data.forget_cards()
 
 
 @pytest.fixture(autouse=True)

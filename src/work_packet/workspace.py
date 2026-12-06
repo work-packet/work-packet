@@ -189,7 +189,7 @@ def _packet_link(pkt, proj):
 def in_packet(path):
     """``path`` (a run's ``work/`` entry) is the packet folder holding the run."""
     proj = os.path.abspath(path)
-    for _ in range(4):                  # <folder>/.work-packet/runs/<id>/work/<n>
+    for _ in range(4):                  # <folder>/.wpk/runs/<id>/work/<n>
         proj = os.path.dirname(proj)
     return layout.is_packet_layout(proj) and os.path.islink(path) and \
         os.path.realpath(path) == os.path.realpath(layout.packet_folder(proj))

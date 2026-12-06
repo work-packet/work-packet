@@ -48,7 +48,7 @@ class Settings:
 
 def project_of(packet_path):
     """The project directory holding run directory ``packet_path``
-    (``packets/<WPID>`` or ``.work-packet/runs/<WPID>``), or None."""
+    (``packets/<WPID>`` or ``.wpk/runs/<WPID>``), or None."""
     proj = layout.project_of_runs(os.path.dirname(os.path.abspath(packet_path)))
     if proj and os.path.isfile(os.path.join(proj, "project.toml")):
         return proj
@@ -173,9 +173,9 @@ def new(name, prompt=None, path=None, model=None, tz=None, paused=False, dry_run
 
     ``packet``: the packet layout (docs/run-binding-v1.md, stage A). ``path``
     is then the packet folder (a clone, a folder with files, or a new one),
-    and the project goes in its ``.work-packet/``, with ``runs/`` for
+    and the project goes in its ``.wpk/``, with ``runs/`` for
     ``packets/`` and no ``work/``: steps work in the packet folder itself.
-    In a git clone, ``.work-packet/`` and the card are put in
+    In a git clone, ``.wpk/`` and the card are put in
     ``info/exclude``.
 
     The project is built in a hidden sibling directory and renamed into

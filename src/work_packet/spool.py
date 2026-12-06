@@ -11,6 +11,9 @@ wpkd (on the state host) does the write in ``ingest``:
 - ``note``: a model call to record in the ledger (``scribe._note_call``).
 - ``harvest``: ``wpk close`` must keep a project's history before it moves or
   deletes anything, so it waits for wpkd's answer in ``spool/done/<id>.json``.
+- ``dfm``: a step's DFM events that the channel didn't carry before the step
+  ended (``dfmrelay.py``); wpkd reads them from the step's file. Any host,
+  the state host too.
 """
 
 import hashlib
@@ -25,7 +28,7 @@ from . import fsutil, registry
 
 log = logging.getLogger(__name__)
 
-KINDS = ("keep", "note", "harvest")
+KINDS = ("keep", "note", "harvest", "dfm")
 WAIT_S = 600.0
 POLL_S = 0.5
 
@@ -115,7 +118,16 @@ def _harvest(data, h):
     closeout._harvest(data["entry"], h)
 
 
-HANDLERS = {"keep": _keep, "note": _note, "harvest": _harvest}
+def _dfm(data, h):
+    from . import dfmrelay
+    from .dash import events
+    path = data["file"]
+    if os.path.basename(path) != dfmrelay.FILE:
+        raise ValueError("not a step's DFM events: %s" % path)
+    events.ingest_file(h or registry.home(), data["key"], path)
+
+
+HANDLERS = {"keep": _keep, "note": _note, "harvest": _harvest, "dfm": _dfm}
 
 
 def ingest(h=None):

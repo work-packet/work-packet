@@ -250,7 +250,10 @@ def test_get_routes_change_nothing(tmp_path, monkeypatch, ts):
     for path in ("/", "/healthz", "/static/live.js", "/p/demo",
                  "/p/demo/" + entry["root"], "/p/nope"):
         assert c.get(path).status_code in (200, 404), path
-    assert _snapshot(str(tmp_path)) == before
+
+    def files(snap):            # but the cache of finished steps (stepcache.py, board.db)
+        return {k: v for k, v in snap.items() if "/board.db" not in k}
+    assert files(_snapshot(str(tmp_path))) == files(before)
 
 
 # -- config --------------------------------------------------------------------

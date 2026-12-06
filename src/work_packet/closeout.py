@@ -24,7 +24,7 @@ from . import layout, registry
 BUSY, UNSAVED, NOTE = "busy", "unsaved", "note"
 SEVERITIES = (BUSY, UNSAVED, NOTE)
 # Folders a repo walk never goes into: generated, or the packet's own records.
-SKIP_DIRS = {".git", layout.DOT, "node_modules", "__pycache__", ".venv", "venv",
+SKIP_DIRS = {".git", *layout.DOTS, "node_modules", "__pycache__", ".venv", "venv",
              ".mypy_cache", ".pytest_cache", ".tox"}
 SHOW_FILES = 20             # porcelain lines kept per repo for the page
 
@@ -63,7 +63,7 @@ def repos(folder, extra=()):
 
 def _ignore_paths(repo, folder, name):
     """Paths in ``repo`` that are the packet's own or generated, not work: the
-    card and ``.work-packet/`` (both harvested on close), and IVPM's skills."""
+    card and ``.wpk/`` (both harvested on close), and IVPM's skills."""
     from . import workspace
     out = list(workspace.agent_links(repo))
     if os.path.realpath(repo) == os.path.realpath(folder):

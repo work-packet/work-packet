@@ -78,7 +78,7 @@ def collect(home, key, lid, server, every):
     threading.Thread(target=loop, name="wpk-ide-sessions", daemon=True).start()
 
 
-def local_dir(environ=None, mountinfo="/proc/self/mountinfo"):
+def local_dir(environ=None, mountinfo="/proc/self/mountinfo", prefix="wpk-ide-"):
     """A new 0700 directory on this node's local disk with a short path, for the
     server's socket and the relay's key (a socket on NFS does not cross hosts,
     and a key must not be on shared storage)."""
@@ -89,7 +89,7 @@ def local_dir(environ=None, mountinfo="/proc/self/mountinfo"):
         if fstype(base, mountinfo) in LOCAL_ONLY_BAD:
             continue
         try:
-            d = tempfile.mkdtemp(prefix="wpk-ide-", dir=base)
+            d = tempfile.mkdtemp(prefix=prefix, dir=base)
         except OSError:
             continue
         if len(os.path.join(d, "s")) > SOCK_MAX:

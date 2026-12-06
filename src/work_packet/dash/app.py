@@ -219,7 +219,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
 
     # One board build at a time, off the event loop, shared by every page that
     # asks while it runs (docs/cpu-plan.md P1.4): every open tab polls it. Not kept
-    # after: a change from the CLI or a step shows on the next load.
+    # after: a change from the CLI or a step shows on the next load. A build reuses
+    # each card whose files have not changed (data._kept_card), so it is cheap.
     bcache = {"gen": 0, "task": None, "tgen": -1}
 
     def board_build():
@@ -253,6 +254,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
 
     def board_changed():
         bcache["gen"] += 1
+        data.forget_cards()
 
     def render(request, name, status=200, **ctx):
         ctx["user"] = request.scope.get("state", {}).get("user")

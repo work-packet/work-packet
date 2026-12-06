@@ -277,7 +277,7 @@ def test_a_split_leaves_your_folder_alone(home, source):
     assert split.info(s)["of"] == "dv" and split.info(s)["branch"] == "wpk/dv-split"
     assert open(os.path.join(tree, "README.md")).read() == "dv-solve\n"     # from HEAD
     assert (source / "README.md").read_text() == "my edit, not committed\n"
-    assert git(tree, "status", "--porcelain") == ""             # its .work-packet is hidden
+    assert git(tree, "status", "--porcelain") == ""             # its .wpk is hidden
     assert any(r.get("type") == "split" for r in _journal_of(e))
     with pytest.raises(split.SplitError, match="pause it first|running"):
         split.land(s)

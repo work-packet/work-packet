@@ -73,7 +73,7 @@ shows besides its cards and tasks.
 |---|---|---|---|
 | Home | `home` | Overview (`/`) | `$WPK_HOME/space/home/` |
 | Board | `board:<b>` | `/b/<b>` | `$WPK_HOME/space/board/<b>/` |
-| Project | `project:<p>` | `/p/<p>` (a new **Space** tab) | `<project>/.work-packet/space/` |
+| Project | `project:<p>` | `/p/<p>` (a new **Space** tab) | `<project>/.wpk/space/` |
 | Packet | `packet:<p>/<wpid>` | the task page | the run directory, as today |
 
 - A project's space lives in the project folder, so it moves with the
@@ -451,7 +451,7 @@ strategy (R1–R3: one page per run, no probe).
 3. **Three lists, not one Inbox** (§9). The Inbox is for incoming
    requests. A new **Needs you** pane holds true requests for input,
    alerts among them. Other findings stay in their space.
-4. **Project spaces travel with the project** (`.work-packet/space/`);
+4. **Project spaces travel with the project** (`.wpk/space/`);
    board and home spaces stay in `$WPK_HOME`. Bundling a board's space for
    a teammate or hub is a later problem.
 5. **Items resolved by the producer** leave the open list without a

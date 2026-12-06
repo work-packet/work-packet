@@ -192,7 +192,7 @@ def _artifact(root, rel):
     if not real.startswith(os.path.realpath(root) + os.sep):
         raise StudioError("%s leads out of the studio's folder" % rel)
     rel = os.path.relpath(p, root).replace(os.sep, "/")
-    if rel.split("/")[0] in (DIR, ".work-packet", ".git"):
+    if rel.split("/")[0] in (DIR, ".wpk", ".work-packet", ".git"):
         raise StudioError("%s is not an artifact" % rel)
     return rel
 
