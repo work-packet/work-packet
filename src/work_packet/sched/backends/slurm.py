@@ -135,18 +135,19 @@ class Slurm(Backend):
         return jid
 
     def _queue(self):
-        """{job id: (state, name)} of this user's jobs in the queue."""
-        p = self._run("squeue", ["--me", "-h", "-o", "%i|%T|%j"])
+        """{job id: (state, name, nodes)} of this user's jobs in the queue; nodes
+        is "" until the job has them."""
+        p = self._run("squeue", ["--me", "-h", "-o", "%i|%T|%N|%j"])
         out = {}
         for line in p.stdout.splitlines():
-            parts = line.strip().split("|", 2)
-            if len(parts) == 3:
-                out[parts[0]] = (parts[1], parts[2])
+            parts = line.strip().split("|", 3)
+            if len(parts) == 4:
+                out[parts[0]] = (parts[1], parts[3], parts[2])
         return out
 
     def _acct(self, ids):
         p = self._run("sacct", ["-j", ",".join(ids), "-X", "-n", "-P", "-o",
-                                "JobID,State,ExitCode,Start,End,TotalCPU"])
+                                "JobID,State,ExitCode,Start,End,TotalCPU,NodeList"])
         out = {}
         for line in p.stdout.splitlines():
             f = line.strip().split("|")
@@ -162,8 +163,8 @@ class Slurm(Backend):
         out, gone = {}, []
         for r in refs:
             if r in q:
-                state = q[r][0]
-                out[r] = JobState(QUEUED.get(state, RUNNING))
+                state, _, nodes = q[r]
+                out[r] = JobState(QUEUED.get(state, RUNNING), host=nodes or None)
             else:
                 gone.append(r)
         if gone:
@@ -177,6 +178,7 @@ class Slurm(Backend):
     @staticmethod
     def _ended(f):
         _, state, exitcode, start, end, cpu = f[:6]
+        host = f[6] if len(f) > 6 and f[6] not in ("", "None assigned") else None
         word = state.split()[0] if state else ""
         try:
             code = int(exitcode.split(":")[0])
@@ -188,14 +190,14 @@ class Slurm(Backend):
             return JobState(QUEUED[word])
         if word in FARM:
             return JobState(LOST, reason=FARM[word], counted=False, started=started,
-                            ended=ended, cpu_s=cpu_s)
+                            ended=ended, cpu_s=cpu_s, host=host)
         if word == "CANCELLED":
             return JobState(LOST, code=code, reason="cancelled (%s)" % state, counted=False,
-                            started=started, ended=ended, cpu_s=cpu_s)
+                            started=started, ended=ended, cpu_s=cpu_s, host=host)
         # COMPLETED, FAILED, TIMEOUT (the step ran out of time: counted, as a step
         # timeout is), OUT_OF_MEMORY (the work's own doing): the executor decides.
         return JobState(DONE, code=code, started=started, ended=ended, cpu_s=cpu_s,
-                        reason=word.lower() if word != "COMPLETED" else None)
+                        reason=word.lower() if word != "COMPLETED" else None, host=host)
 
     def cancel(self, ref, hard=False):
         if hard:
@@ -210,7 +212,7 @@ class Slurm(Backend):
         from ... import registry
         from ..dispatcher import home_id
         prefix = "wpk:%s:" % home_id(self.h or registry.home())
-        return {jid: name for jid, (_, name) in self._queue().items() if name.startswith(prefix)}
+        return {jid: name for jid, (_, name, _) in self._queue().items() if name.startswith(prefix)}
 
     def running(self):
         return []

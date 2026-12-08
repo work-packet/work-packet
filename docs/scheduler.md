@@ -680,6 +680,13 @@ drawn on the server, like the token charts, so no new script or library.
 Not built: core-hours per size (Q4.5, with `sacct`), "Wake now" (the
 packet page's note box already wakes a sleeping packet).
 
+Each job shows the host it runs on, in `/sched`'s Jobs table, on the packet
+page and in `wpk sched`: Slurm's node list (`squeue %N`, then `sacct
+NodeList`), LSF's `exec_host` (`4*h1:2*h2` shown as `h1,h2`), and wpkd's own
+host for the local backend. A pending job has none. The job record keeps it
+as `host`, and the `started` and `finished` events carry it, so a past step's
+host can be found after its job record is gone.
+
 Who may do what is the same as today: the node owner (server.md §2). With
 a shared board later, Halt and pool settings would be for an admin role
 and class changes for project members; that is part of open question 1.

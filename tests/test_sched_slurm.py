@@ -134,6 +134,18 @@ def test_sacct_formats():
     c = Slurm._ended(["7", "CANCELLED by 0", "0:15", "", "", ""])
     assert c.state == LOST and not c.counted and "by 0" in c.reason
     assert Slurm._ended(["7", "PENDING", "0:0", "", "", ""]).state == PENDING
+    assert Slurm._ended(["7", "COMPLETED", "0:0", "", "", "", "p5810"]).host == "p5810"
+    assert Slurm._ended(["7", "CANCELLED by 0", "0:0", "", "", "", "None assigned"]).host is None
+
+
+def test_squeue_says_the_node(tmp_path):
+    from subprocess import CompletedProcess
+    b = Slurm.__new__(Slurm)
+    b._run = lambda name, args, ok_codes=(0,): CompletedProcess(
+        args, 0, "7|RUNNING|p5810|wpk:h:a:1\n8|PENDING||wpk:h:b:1\n", "")
+    st = b.poll(["7", "8"])
+    assert (st["7"].state, st["7"].host) == (RUNNING, "p5810")
+    assert (st["8"].state, st["8"].host) == (PENDING, None)
 
 
 def test_low_cpu_flag(home):

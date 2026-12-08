@@ -18,6 +18,7 @@ class JobState:
     started: Optional[str] = None    # when it began to run, if the backend knows
     ended: Optional[str] = None      # ... and when it ended
     cpu_s: Optional[float] = None    # CPU time used, if known (sacct TotalCPU)
+    host: Optional[str] = None       # the node it runs or ran on, if the backend knows
     counted: bool = True             # LOST/DONE: does the attempt count (§5.5)
 
 
@@ -45,6 +46,7 @@ class Backend:
     name = "?"
     poll_s = 1.0
     holds_room_while_pending = True
+    here = None                     # the host every job runs on, if there is one
 
     def submit(self, task):
         """Start ``task`` (or queue it); return the job's ref (a string)."""

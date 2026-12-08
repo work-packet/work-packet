@@ -107,6 +107,7 @@ def test_steps_run_to_completion_on_the_farm(home, backend):
     assert subs and all(("--account" if backend == "slurm" else "-P") in c for c in subs)
     f = evs(home, "finished")[0]
     assert f["code"] == 0 and f["wall_s"] is not None and f["cpu_s"] is not None
+    assert f["host"] == "fake1"
     assert len(calls(POLL[backend])) >= len(subs)
     ch = explain.core_hours(home)
     assert ch["by_size"]["look"]["jobs"] == len(evs(home, "finished"))
@@ -121,6 +122,7 @@ def test_a_pending_job_holds_room(home, backend):
     d.pass_once()
     d.pass_once()
     assert len(jobs.all(home)) == 1 and jobs.all(home)[0].state == "PENDING"
+    assert jobs.all(home)[0].host is None
     assert len(calls(SUBMIT[backend])) == 1
 
 

@@ -34,6 +34,7 @@ class JobRecord:
     step: Optional[int] = None      # the step it was submitted for
     submitted: Optional[str] = None
     started: Optional[str] = None
+    host: Optional[str] = None      # the node it runs on, once the backend says
     ref: Optional[str] = None       # the backend's job ID
     state: str = "PENDING"          # last seen: PENDING | RUNNING
     lost: Optional[str] = None      # passed as --lost

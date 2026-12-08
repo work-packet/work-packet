@@ -21,7 +21,7 @@ FARM = {"TERM_PREEMPT": "preempted", "TERM_ADMIN": "killed by an admin",
         "TERM_LOAD": "host overloaded", "TERM_HOST": "host failure",
         "TERM_REQUEUE_ADMIN": "requeued by an admin", "TERM_ZOMBIE": "zombie job",
         "TERM_UNKNOWN": "unknown", "TERM_OWNER": "killed by its owner"}
-FIELDS = "jobid job_name stat exit_code exit_reason start_time finish_time cpu_used"
+FIELDS = "jobid job_name stat exit_code exit_reason start_time finish_time cpu_used exec_host"
 _SUBMITTED = re.compile(r"Job <(\d+)>")
 
 
@@ -49,6 +49,16 @@ def resource_string(z):
     parts["select"] = [" && ".join("(%s)" % b for b in sel) if len(sel) > 1 else sel[0]] if sel else []
     parts["rusage"] = [", ".join(parts["rusage"])] if parts["rusage"] else []
     return " ".join("%s[%s]" % (n, parts[n][0]) for n in order if parts[n])
+
+
+def hosts(v):
+    """bjobs ``exec_host`` (``h1``, ``4*h1:2*h2``) as ``h1,h2``, or None."""
+    out = []
+    for part in (v or "").split(":"):
+        h = part.split("*")[-1].strip()
+        if h and h != "-" and h not in out:
+            out.append(h)
+    return ",".join(out) or None
 
 
 def cpu_seconds(v):
@@ -162,8 +172,9 @@ class Lsf(Backend):
     @staticmethod
     def _state(r):
         stat = r.get("STAT", "")
+        host = hosts(r.get("EXEC_HOST"))
         if stat in QUEUED:
-            return JobState(QUEUED[stat])
+            return JobState(QUEUED[stat], host=host if QUEUED[stat] == RUNNING else None)
         try:
             code = int(r.get("EXIT_CODE") or 0)
         except ValueError:
@@ -174,15 +185,15 @@ class Lsf(Backend):
         cpu = cpu_seconds(r.get("CPU_USED"))
         if stat in ("UNKWN", "ZOMBI"):
             return JobState(LOST, reason="job state %s" % stat, counted=False,
-                            started=started, ended=ended, cpu_s=cpu)
+                            started=started, ended=ended, cpu_s=cpu, host=host)
         if stat == "DONE":
-            return JobState(DONE, code=0, started=started, ended=ended, cpu_s=cpu)
+            return JobState(DONE, code=0, started=started, ended=ended, cpu_s=cpu, host=host)
         if term:
             return JobState(LOST, code=code, reason=FARM[term], counted=False, started=started,
-                            ended=ended, cpu_s=cpu)
+                            ended=ended, cpu_s=cpu, host=host)
         # EXIT: the step's own failure, or TERM_RUNLIMIT (counted, as a step timeout).
         return JobState(DONE, code=code, started=started, ended=ended, cpu_s=cpu,
-                        reason="timeout" if "TERM_RUNLIMIT" in why else (why or None))
+                        reason="timeout" if "TERM_RUNLIMIT" in why else (why or None), host=host)
 
     def cancel(self, ref, hard=False):
         if hard:

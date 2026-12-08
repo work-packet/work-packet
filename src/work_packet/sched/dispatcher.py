@@ -178,9 +178,13 @@ class Dispatcher:
             elif st.state == RUNNING:
                 if r.state != RUNNING:
                     r.state, r.started = RUNNING, st.started or _ts(now)
+                    r.host = st.host or r.host
                     jobs.save(r, self.h)
                     events.append("started", h=self.h, job=r.id, project=r.project,
-                                  wpid=r.wpid, step=r.step, size=r.size)
+                                  wpid=r.wpid, step=r.step, size=r.size, host=r.host)
+                elif st.host and st.host != r.host:     # the nodes can come after the state
+                    r.host = st.host
+                    jobs.save(r, self.h)
                 if r.cancel and self._age(r.cancel, now) >= KILL_AFTER_S:
                     self.backend.cancel(r.ref, hard=True)
             else:
@@ -242,6 +246,7 @@ class Dispatcher:
         msg = _last_line(r.log) if r.log else ""
         events.append("finished", h=self.h, job=r.id, kind=r.kind, project=r.project,
                       wpid=r.wpid, step=r.step, size=r.size, cpus=r.cpus, code=st.code,
+                      host=st.host or r.host,
                       submitted=r.submitted, started=started, end=_ts(now), wall_s=wall,
                       cpu_s=st.cpu_s, low_cpu=low or None, cancelled=r.cancel_why,
                       lost=st.reason if lost else None, how=st.reason if not lost else None)
@@ -464,7 +469,7 @@ class Dispatcher:
                 self._backoff(str(e))
                 break
             if not self.backend.holds_room_while_pending:
-                rec.state, rec.started = RUNNING, _ts(now)
+                rec.state, rec.started, rec.host = RUNNING, _ts(now), self.backend.here
             jobs.save(rec, self.h)
             _launch(self.h, rq["key"], rq.get("launch"), job_ref=rec.ref, job_id=rec.id,
                     batch=self.backend.name)
@@ -509,7 +514,7 @@ class Dispatcher:
             events.append("backend_up", h=self.h, backend=self.backend.name)
         self.backoff_s, self.backoff_until = 0, None
         if not self.backend.holds_room_while_pending:
-            rec.state, rec.started = RUNNING, _ts(now)
+            rec.state, rec.started, rec.host = RUNNING, _ts(now), self.backend.here
         jobs.save(rec, self.h)
         if lost:
             jobs.clear_lost(it.wpid, self.h)
@@ -520,7 +525,7 @@ class Dispatcher:
                       lost=rec.lost, estimate=rec.estimate)
         if rec.state == RUNNING:
             events.append("started", h=self.h, job=rec.id, project=it.project, wpid=it.wpid,
-                          step=step, size=it.size.name)
+                          step=step, size=it.size.name, host=rec.host)
         return rec
 
     def _backoff(self, why):

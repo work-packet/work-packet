@@ -107,6 +107,9 @@ def test_bjobs_states():
     for stat in ("UNKWN", "ZOMBI"):
         s = Lsf._state({"STAT": stat})
         assert s.state == LOST and not s.counted
+    assert Lsf._state({"STAT": "RUN", "EXEC_HOST": "4*h1:2*h2"}).host == "h1,h2"
+    assert Lsf._state({"STAT": "PEND", "EXEC_HOST": "-"}).host is None
+    assert Lsf._state({"STAT": "DONE", "EXEC_HOST": "h1"}).host == "h1"
 
 
 def test_lsf_formats():

@@ -28,6 +28,7 @@ import time
 DIR = os.environ.get("WPK_FAKEBATCH_DIR") or os.path.join(os.getcwd(), ".fakebatch")
 JOBS = os.path.join(DIR, "jobs")
 USER = str(os.getuid())
+NODE = "fake1"                       # the node every job runs on
 
 
 def _ts(t):
@@ -265,7 +266,7 @@ def _fmt(j, code):
     return {"i": str(j["id"]), "j": j["name"], "T": st, "t": {"PENDING": "PD", "RUNNING": "R"}
             .get(st, st[:2]), "S": _ts(j.get("start_t")), "V": _ts(j["submit_t"]),
             "r": "None" if st == "RUNNING" else "Priority", "C": str(j["cpus"]),
-            "u": j["user"]}.get(code, "")
+            "u": j["user"], "N": NODE if j.get("start_t") else ""}.get(code, "")
 
 
 def squeue(args):
@@ -341,6 +342,7 @@ def sacct(args):
                 "ExitCode": "%d:%d" % (j.get("exit") or 0, j.get("signal") or 0),
                 "Start": _ts(j.get("start_t")), "End": _ts(j.get("end_t")),
                 "TotalCPU": _cpu(j.get("cpu_s")), "AllocCPUS": str(j["cpus"]),
+                "NodeList": NODE if j.get("start_t") else "None assigned",
                 "Elapsed": _cpu((j.get("end_t") or time.time()) - (j.get("start_t") or time.time()))}
         print(sep.join(vals.get(f, "") for f in fields))
     return 0

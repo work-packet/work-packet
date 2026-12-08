@@ -144,7 +144,7 @@ tr.go td.why { color: var(--COMPLETED); font-weight: 600; }
 <h2>Jobs</h2>
 {% if snap.jobs %}
 <div class="wrap"><table>
-<tr><th>Job</th><th>Kind</th><th>State</th><th>Project</th><th>Packet</th><th class="num">Step</th><th>Size</th><th>Submitted</th><th>Started</th><th></th></tr>
+<tr><th>Job</th><th>Kind</th><th>State</th><th>Project</th><th>Packet</th><th class="num">Step</th><th>Size</th><th>Host</th><th>Submitted</th><th>Started</th><th></th></tr>
 {% for j in snap.jobs %}
 <tr><td><code>{{ j.id }}</code></td><td>{{ j.kind }}</td><td>{{ j.state }}{% if j.cancel %} <span class="err">cancelling</span>{% endif %}</td>
 {% if j.kind == "ide" %}
@@ -153,7 +153,7 @@ tr.go td.why { color: var(--COMPLETED); font-weight: 600; }
   <td><a href="/p/{{ j.project|urlencode }}">{{ j.project }}</a></td>
   <td><a href="/p/{{ j.project|urlencode }}/{{ j.wpid }}"><code>{{ j.wpid[:8] }}</code></a></td>
 {% endif %}
-  <td class="num">{{ j.step if j.step is not none else "" }}</td><td>{{ j.size }}</td><td>{{ j.submitted }}</td><td>{{ j.started or "-" }}</td>
+  <td class="num">{{ j.step if j.step is not none else "" }}</td><td>{{ j.size }}</td><td>{{ j.host or "-" }}</td><td>{{ j.submitted }}</td><td>{{ j.started or "-" }}</td>
   <td>{% if j.kind == "ide" and not j.cancel %}<form method="post" action="/sched/ide/{{ j.wpid }}/stop" style="margin:0"
     onsubmit="return confirm('Stop this VS Code? Its tabs close and what runs in its terminals ends.')"><button>Stop</button></form>{% endif %}</td></tr>
 {% endfor %}

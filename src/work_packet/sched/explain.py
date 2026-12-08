@@ -67,7 +67,7 @@ def _row(it, r, pos):
 def _job(r):
     return {"id": r.id, "kind": r.kind, "project": r.project, "wpid": r.wpid, "step": r.step,
             "size": r.size, "cpus": r.cpus, "mem_mb": r.mem_mb, "class": r.cls,
-            "state": r.state, "ref": r.ref, "submitted": r.submitted, "started": r.started,
+            "state": r.state, "ref": r.ref, "submitted": r.submitted, "started": r.started, "host": r.host,
             "cancel": r.cancel, "lost": r.lost, "by": r.by, "path": r.path}
 
 
@@ -152,8 +152,9 @@ def lines(snap):
         out.append("")
         out.append("jobs:")
         for j in snap["jobs"]:
-            out.append("  %-12s %-8s %-10s %s  step %s  %s%s" % (
+            out.append("  %-12s %-8s %-10s %s  step %s  %s%s%s" % (
                 j["id"], j["state"], j["project"], j["wpid"][:8], j["step"], j["size"],
+                "  on %s" % j["host"] if j["host"] else "",
                 "  (cancelling)" if j["cancel"] else ""))
     out.append("")
     if not snap["queue"]:

@@ -15,7 +15,7 @@
     <span class="muted">{{ "its own class" if sch.cls_from == "packet" else "the project's class" if sch.cls_from == "project" else "the default class" }}</span>
     · size <strong>{{ sch.size }}</strong>
     {% if sch.next %}· <span class="cls high">runs next</span>{% endif %}
-    {% if sch.job %}· job <code>{{ sch.job.id }}</code> {{ sch.job.state|lower }}{% endif %}</p>
+    {% if sch.job %}· job <code>{{ sch.job.id }}</code> {{ sch.job.state|lower }}{% if sch.job.host %} on <strong>{{ sch.job.host }}</strong>{% endif %}{% endif %}</p>
   {% if sch.row %}<p style="margin:0 0 8px">{% if sch.row.waiting %}Waiting on: {{ sch.row.why }}{% if sch.row.clears_at %} <span class="muted">(until {{ sch.row.clears_at }})</span>{% endif %}{% else %}<strong>Starts next</strong>{% endif %} · <span class="muted">#{{ sch.row.pos }} in the <a href="/sched">queue</a></span></p>{% endif %}
   <div class="row">
     <form class="act row" method="post" action="{{ base }}/prio" style="margin:0">

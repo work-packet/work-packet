@@ -87,7 +87,9 @@ def bjobs(args):
         recs.append({"JOBID": jid, "JOB_NAME": j["name"], "STAT": stat,
                      "EXIT_CODE": str(j.get("exit") or "") if stat == "EXIT" else "",
                      "EXIT_REASON": why, "START_TIME": _t(j.get("start_t")),
-                     "FINISH_TIME": _t(j.get("end_t")), "CPU_USED": _cpu(j.get("cpu_s"))})
+                     "FINISH_TIME": _t(j.get("end_t")), "CPU_USED": _cpu(j.get("cpu_s")),
+                     "EXEC_HOST": ("%d*%s" % (j["cpus"], fb.NODE) if j["cpus"] > 1 else fb.NODE)
+                     if j.get("start_t") else ""})
     print(json.dumps({"COMMAND": "bjobs", "JOBS": len(recs), "RECORDS": recs}))
     return 0
 

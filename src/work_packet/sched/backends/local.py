@@ -7,6 +7,7 @@ from a new process that reused the PID.
 
 import os
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -51,6 +52,7 @@ class Local(Backend):
     poll_s = 2.0                          # a child's exit calls on_exit at once; this
                                           # catches adopted jobs (not our children)
     holds_room_while_pending = False      # nothing pends: a job starts at once
+    here = socket.gethostname()
 
     def __init__(self, h=None):
         self.h = h
