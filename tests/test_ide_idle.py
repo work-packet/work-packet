@@ -235,6 +235,8 @@ def test_stop_on_the_pool_page(home, tmp_path):
             get_until_up(c, "/ide/%s/" % key)
             page = c.get("/sched").text
             assert "/sched/ide/%s/stop" % key in page and "<code>/x</code>" in page
+            form = page.split("/sched/ide/%s/stop" % key)[1].split("</form>")[0]
+            assert 'name="csrf"' in form            # the guard refuses it without one
             r = c.post("/sched/ide/%s/stop" % key, headers={"origin": "http://127.0.0.1:7878"},
                        follow_redirects=False)
             assert r.status_code == 303
