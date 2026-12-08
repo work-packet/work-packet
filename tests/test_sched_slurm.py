@@ -86,6 +86,17 @@ def idle(d, timeout=40):
     until(d, lambda: not jobs.all(d.h), timeout)
 
 
+def test_ide_argv_runs_on_the_node(home):
+    """This host's interpreter is a path the node may not have (a dev venv in a
+    home directory only this host mounts): an IDE job runs ``python3`` from
+    node_env's PATH instead, as a step runs ``wpk``."""
+    cfg = sconfig.load(home)
+    task = Task("j1", "ide", "ide", "k", "/w", sconfig.size(cfg, "look"), "/h/j1.log",
+                name="n", argv=[sys.executable, "-m", "work_packet.sched.ide_job", "/h/k"])
+    assert Slurm(cfg, home).submit_argv(task)[-1] == \
+        "export PATH=%s:$PATH && exec python3 -m work_packet.sched.ide_job /h/k" % BIN
+
+
 def test_submit_argv_per_size(home):
     cfg = sconfig.load(home)
     b = Slurm(cfg, home)
@@ -94,7 +105,7 @@ def test_submit_argv_per_size(home):
     argv = b.submit_argv(task)
     assert argv[:8] == ["--parsable", "-J", "wpk:abcd1234:w:3", "-t", "2:05:00", "-c", "1",
                         "--mem"]
-    assert argv[8:] == ["4096M", "-p", "batch", "--account", "dv", "-o", "/h/j1.log", "--wrap",
+    assert argv[8:] == ["6144M", "-p", "batch", "--account", "dv", "-o", "/h/j1.log", "--wrap",
                         "export PATH=%s:$PATH && exec wpk step /proj/packets/w" % BIN]
     task.size, task.lost = sconfig.size(cfg, "sim"), "preempted"
     argv = b.submit_argv(task)

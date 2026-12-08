@@ -140,7 +140,7 @@ def test_at_risk_on_the_board_the_desk_and_the_brief(fake):
     [c] = [c for v in cols.values() for c in v]
     assert c["due_eff"] == "2026-10-21" and c["forecast"] and c["at_risk"].startswith("forecast")
     page = _client().get("/").text
-    assert "AT RISK" in page and "Hand it off now" in page and "at risk: forecast" in page
+    assert "AT RISK" in page and "Give the runner more of it now" in page and "at risk: forecast" in page
     [it] = [i for i in notify.items(cols) if i["type"] == "decision"]
     assert it["project"] == "dv" and "at risk: forecast" in it["text"]
     pts, why = brief.score(c, date(2026, 10, 21), _epoch(2026, 10, 21))

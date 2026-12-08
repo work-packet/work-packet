@@ -14,12 +14,21 @@
 
 {% macro text(s) %}{% if s.html is not none %}<div class="md">{{ s.html|safe }}</div>{% else %}<pre>{{ s.text }}</pre>{% endif %}{% endmacro %}
 
-{% macro body(e, r, top=True) %}
+{#- ``fold``: the lead and Open items (what asks for action) show; Decisions,
+    Deliverables and Children fold under "The full report" (docs/dash-redesign-plan.md step 5). -#}
+{% macro body(e, r, top=True, fold=False) %}
   {% for s in r.sections if s.name == "Outcome" and s.text and s.text != r.outcome %}
   <div class="lead">{{ text(s) }}</div>
   {% endfor %}
+  {% if fold %}
+  {% for s in r.sections if s.name == "Open items" and s.text %}<h3>Open items</h3>{{ text(s) }}{% endfor %}
+  {% set rest = r.sections|rejectattr("name", "in", ["Outcome", "Open items"])|map(attribute="name")|list %}
+  {% if rest or r.deliverables or r.children %}
+  <details class="fullreport"><summary>The full report: {{ (rest + (["Deliverables"] if r.deliverables and "Deliverables" not in rest else []) + (["Children (%d)"|format(r.children|length)] if r.children else []))|join(", ") }}</summary>
+  {% endif %}
+  {% endif %}
   {% set listed = namespace(done=False) %}
-  {% for s in r.sections if s.name != "Outcome" %}
+  {% for s in r.sections if s.name != "Outcome" and not (fold and s.name == "Open items") %}
   {% if s.name == "Deliverables" %}{% set listed.done = True %}
   {% if r.deliverables or s.text %}<h3>Deliverables</h3>{{ deliverables(r) }}{% if s.text %}{{ text(s) }}{% endif %}{% endif %}
   {% else %}
@@ -38,6 +47,7 @@
   </details>
   {% endfor %}
   {% endif %}
+  {% if fold and (rest or r.deliverables or r.children) %}</details>{% endif %}
 {% endmacro %}
 
 {% macro panel(e, p, steps_href="#steps") %}
@@ -45,7 +55,7 @@
 <section id="report" class="panel report {{ p.meta.state }}">
   <div class="muted kicker">{{ "Finished" if p.meta.state == "COMPLETED" else "Failed" }}{% if p.meta.updated %} · {{ p.meta.updated }}{% endif %} · <a href="{{ steps_href }}">{{ p.steps|length }} step{{ "s" if p.steps|length != 1 }}</a></div>
   <p class="outcome">{{ outcome(p.report) }}</p>
-  {{ body(e, p.report) }}
+  {{ body(e, p.report, fold=True) }}
 </section>
 {% elif p.meta.state in ("COMPLETED", "FAILED") %}
 <section id="report" class="panel report {{ p.meta.state }}">

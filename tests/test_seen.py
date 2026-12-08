@@ -74,26 +74,26 @@ def test_overview_lists_finished_work_until_seen(tmp_path, fake, monkeypatch):
     # Finished by the runner: yours to review (docs/collaboration.md §4.1).
     assert html.count('>REVIEW<') == 2 and ">STOPPED<" in html
     assert "over the day&#39;s cap" in html or "over the day's cap" in html
-    assert 'data-pick-all="form"' in html and "Clear all finished (3)" in html
+    assert 'aria-label="Review"' in html and 'name="all" value="1"' in html
 
     # Opening a project takes it off.
     _at(monkeypatch, "2026-10-28T11:00:00Z")
     assert c.get("/p/a").status_code == 200
     html = c.get("/").text
-    assert 'value="a" aria-label="tick a"' not in html
-    assert 'value="b" aria-label="tick b"' in html
+    assert 'form="seen-one" name="project" value="a"' not in html
+    assert 'form="seen-one" name="project" value="b"' in html
 
     # Dismissing one, without opening it.
     r = c.post("/seen", data={"project": ["b"]}, follow_redirects=False)
     assert _flash(r) == ("marked 1 seen", True)
     html = c.get("/").text
-    assert 'value="b" aria-label="tick b"' not in html and 'value="c"' in html
+    assert 'form="seen-one" name="project" value="b"' not in html and 'value="c"' in html
 
     # Clear all.
     r = c.post("/seen", data={"all": "1"}, follow_redirects=False)
     assert _flash(r) == ("marked 1 seen", True)
     html = c.get("/").text
-    assert ">REVIEW<" not in html and ">STOPPED<" not in html and "Clear all finished" not in html
+    assert ">REVIEW<" not in html and ">STOPPED<" not in html and 'name="all" value="1"' not in html
     r = c.post("/seen", data={}, follow_redirects=False)
     assert _flash(r)[1] is False
 
@@ -160,6 +160,6 @@ def test_stats_page_and_overview_boards(tmp_path, fake, monkeypatch):
     c = _client()
     html = c.get("/").text
     assert 'href="/stats"' in html and "Tokens, last" not in html
-    assert 'href="/?days=30#boards"' in html          # the Boards table keeps its window
+    assert 'id="boards"' in c.get("/stats").text      # the Boards table is on Statistics
     r = c.get("/stats?days=30")
     assert r.status_code == 200 and "Tokens, last 30 days" in r.text

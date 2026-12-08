@@ -192,6 +192,35 @@ def test_submit_failure_backs_off_and_recovers(home, backend):
     assert evs(home, "backend_up") and explain.snapshot(home)["backend_down"] is None
 
 
+def test_a_step_that_cannot_start_backs_off_then_fails(home, backend):
+    rules({"match": "*", "exit": 4})       # as wpk step's usage error: status.md untouched
+    _, root = new("demo")
+    t = [clock.now()]
+    d = Dispatcher(now=lambda: t[0])
+    for n, wait in ((1, 30), (2, 60)):
+        assert len(d.pass_once()[1]) == 1
+        idle(d)
+        m = jobs.retry(root.wpid, home)
+        assert m["n"] == n and m["code"] == 4
+        assert root.load_status()[0]["state"] == "RUNNABLE"
+        assert d.pass_once()[1] == []                     # held back, not resubmitted
+        why = explain.snapshot(home, now=t[0])["queue"][0]
+        assert why["waiting"] == "retry" and why["clears_at"] == m["until"]
+        t[0] += timedelta(seconds=wait + 1)
+    assert len(d.pass_once()[1]) == 1
+    idle(d)
+    meta = root.load_status()[0]
+    assert meta["state"] == "FAILED" and "exited 4 3 times" in meta["reason"]
+    assert jobs.retry(root.wpid, home) is None
+    assert evs(home, "stuck")[-1]["failed"] is True
+    assert len(calls(SUBMIT[backend])) == 3
+    rules()                                                # fixed: a resume runs it
+    assert executor.admin(root, "resume").code == 0
+    d.pass_once()
+    idle(d)
+    assert jobs.retry(root.wpid, home) is None and root.load_status()[0]["step"] == 1
+
+
 def test_restart_adopts_and_cancels_the_paused(home, fake, backend):
     config(home, backend, jobs=2)
     fake(fault="hang")

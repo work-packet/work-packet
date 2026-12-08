@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import pickle
+import re
 import shutil
 import threading
 import time
@@ -46,7 +47,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pane.js"), "
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Served from the package: compose.js, shell.js and the other scripts (no CDN, the CSP
 # is script-src 'self'); vendored libraries go through dash/vendored.py. Name -> media type.
-STATIC = {"board.js": "text/javascript", "packets.js": "text/javascript", "sched.js": "text/javascript", "compose.js": "text/javascript", "ide.js": "text/javascript", "new.js": "text/javascript", "shell.js": "text/javascript", "resolve.js": "text/javascript", "markup.js": "text/javascript", "console.js": "text/javascript", "studio.js": "text/javascript", "studio_chart.js": "text/javascript", "studio_wait.js": "text/javascript", "studio_files.js": "text/javascript", "studio_edit.js": "text/javascript", "ide_forward.js": "text/javascript", "ide_presence.js": "text/javascript", "desk.js": "text/javascript", "ide_desk.js": "text/javascript", "page.js": "text/javascript", "notify.js": "text/javascript"}
+STATIC = {"board.js": "text/javascript", "packets.js": "text/javascript", "sched.js": "text/javascript", "compose.js": "text/javascript", "ide.js": "text/javascript", "new.js": "text/javascript", "shell.js": "text/javascript", "resolve.js": "text/javascript", "markup.js": "text/javascript", "console.js": "text/javascript", "studio.js": "text/javascript", "studio_chart.js": "text/javascript", "studio_wait.js": "text/javascript", "studio_files.js": "text/javascript", "studio_edit.js": "text/javascript", "ide_forward.js": "text/javascript", "ide_presence.js": "text/javascript", "ide_idle.js": "text/javascript", "desk.js": "text/javascript", "ide_desk.js": "text/javascript", "page.js": "text/javascript", "notify.js": "text/javascript", "jump.js": "text/javascript"}
 REFRESH_S = 10
 STARTS = ("ide-web", "ide-desktop", "studio", "handoff", "none")   # collaboration.md W1
 LIVE_MS = 3000             # the live view refreshes faster
@@ -166,6 +167,13 @@ def _epoch(t):
     return datetime.datetime.fromtimestamp(t).strftime("%Y-%m-%d %H:%M")
 
 
+def _clock(t):
+    """A Unix time as local ``HH:MM`` (the Activity feed groups by day)."""
+    if not isinstance(t, (int, float)):
+        return ""
+    return datetime.datetime.fromtimestamp(t).strftime("%H:%M")
+
+
 def is_owner(request):
     """The board's owner, or someone the Guard lets act as them: the local user,
     an allowed tailnet user. Only they see their VS Code sessions
@@ -206,7 +214,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
     without it the console runs slash commands only."""
     env = Environment(loader=FileSystemLoader(TEMPLATES),
                       autoescape=select_autoescape(["html"]))
-    env.filters.update(age=_age, epoch=_epoch, inline=_inline, money=_money, secs=_secs, when=_when, bytes=_bytes, tok=_tok, pct=_pct,
+    env.filters.update(age=_age, clock=_clock, epoch=_epoch, inline=_inline, money=_money, secs=_secs, when=_when, bytes=_bytes, tok=_tok, pct=_pct,
                        worker_title=_worker_title)
     stamp = max(os.path.getmtime(os.path.join(HERE, n)) for n in STATIC)
     env.globals.update(origin_of=data.origin, version=__about__.__version__, refresh_s=REFRESH_S,
@@ -381,7 +389,9 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         ov["attention"] = [a for a in ov["attention"] if a["key"] not in snz]
         since = attention.since(h, me)          # the page's beacon records the visit
         cards = [c for v in cols.values() for c in v]
-        last = await run_in_threadpool(data.since_last, cards, since) if since else []
+        # The last 24 h of Activity (docs/dash-redesign-plan.md step 6)
+        last, _ = await run_in_threadpool(data.activity_feed, cards, time.time() - 86400,
+                                          None, None, None, 40)
         ov["tiles"]["sessions"] = sess = await run_in_threadpool(data.session_spend, h) \
             if is_owner(request) else None
         # "Spend today" is the runner and your sessions together; the line below splits it.
@@ -402,11 +412,74 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         snap = await run_in_threadpool(dsched.snapshot, home)
         vsc = await run_in_threadpool(ide_sessions.recent_view, home or registry.home()) \
             if is_owner(request) else None
+        # Home's regions (docs/dash-redesign-plan.md): each count is its list's length.
+        ov.update(data.regions(ov["attention"]))
+        ov["watch"] = data.watch(ov, vsc)
+        ov["rollup"] = data.rollup(ov["boards"], ov["act"])
         return await arender(request, "overview.html", ov=ov, burn=burn, broken=broken, live=True,
-                      vsc=vsc, board=board, since=since, last=last,
+                      board=board, since=since, last=last,
                       sch=dsched.tiles(snap), xpanels=xpanels(request, "overview"),
                       home=home or registry.home(), side=side, here=None,
                       windows=tokens.WINDOWS, main_board=registry.DEFAULT_BOARD)
+
+    async def activity_page(request):
+        """Activity (``/activity``): what happened, newest first, across every board
+        or filtered by ``?board=``, ``?project=``, ``?kind=`` (repeatable), over
+        ``?days=`` 1, 7 or 30 (docs/dash-redesign-plan.md step 6)."""
+        from .. import attention
+        cols, broken = await board_of()
+        side = data.side(home, cols, broken)
+        q = request.query_params
+        try:
+            days = int(q.get("days", 7))
+        except ValueError:
+            days = 7
+        days = days if days in (1, 7, 30) else 7
+        project, board = q.get("project") or None, q.get("board") or None
+        kinds = set(q.getlist("kind")) or None
+        cards = [c for v in cols.values() for c in v]
+        evs, more = await run_in_threadpool(data.activity_feed, cards, time.time() - days * 86400,
+                                            project, board, kinds)
+        return await arender(request, "activity.html", days=evs and data.by_day(evs) or [],
+                             n=len(evs), more=more, span=days, project=project, board=board,
+                             kinds=kinds or set(), since=attention.since(home or registry.home(),
+                                                                         who(request)),
+                             projects=sorted(c["name"] for c in cards), side=side, here=None)
+
+    async def jump_json(request):
+        """What the jump box (Ctrl-K or /, ``jump.js``) searches: projects, boards
+        and pages, each ``{"t": label, "k": kind, "u": url}`` (docs/dash-redesign-plan.md
+        step 8). Reads only the registry."""
+        h = home or registry.home()
+        boards = [b["name"] for b in registry.boards(h)]
+        items = [{"t": e["name"], "k": registry.board_of(e, boards), "u": "/p/%s" %
+                  urllib.parse.quote(e["name"])} for e in registry.entries(h)]
+        items.sort(key=lambda x: x["t"])
+        items += [{"t": b, "k": "board", "u": "/b/%s" % urllib.parse.quote(b)} for b in boards]
+        items += [{"t": t, "k": "page", "u": u} for t, u in (
+            ("Home", "/"), ("Activity", "/activity"), ("All packets", "/packets"),
+            ("Tidy", "/tidy"), ("Closed", "/closed"), ("Backlog", "/backlog"),
+            ("Inbox (triage)", "/backlog#inbox"), ("Brief", "/brief"),
+            ("Statistics", "/stats"), ("DFM runs", "/runs"), ("Scheduler", "/sched"),
+            ("Settings", "/settings"), ("Console", "/console"), ("New packet", "/new"))]
+        return JSONResponse({"items": items})
+
+    async def tidy_page(request):
+        """Tidy (``/tidy``): housekeeping off Home: parked work gone stale, done work
+        ready to close or not saved anywhere else, sessions gone quiet
+        (docs/dash-redesign-plan.md)."""
+        from .. import attention, closeout
+        cols, broken = await board_of()
+        side = data.side(home, cols, broken)
+        outs = await run_in_threadpool(closeout.board_view,
+                                       [c["name"] for c in cols.get("Done") or []], home)
+        ov = data.overview(cols, broken, side, {}, outstanding=outs)
+        snz = attention.snoozes(home or registry.home(), who(request))
+        rows = [a for a in ov["attention"] if a["key"] not in snz]
+        tidy = data.regions(rows)["tidy"]
+        return await arender(request, "tidy.html", tidy=tidy, side=side, here=None,
+                             snoozed=sum(1 for a in ov["attention"] if a["key"] in snz
+                                         and data.region(a) == "tidy"))
 
     def days_of(request):
         try:
@@ -425,8 +498,14 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                                  days=days_of(request),
                                  on=[b["name"] for b in side], home=home or registry.home(),
                                  sessions=is_owner(request)))
+        # Each board's row, and the recent sessions table, moved here off Home
+        # (docs/dash-redesign-plan.md step 7); columns zero on every board are hidden.
+        rows = data.overview(cols, broken, side, burn)["boards"]
+        shown = [k for i, k in enumerate(data.COLUMNS) if any(b["counts"][i][1] for b in rows)]
+        vsc = await run_in_threadpool(ide_sessions.recent_view, home or registry.home()) \
+            if is_owner(request) else None
         return await arender(request, "stats.html", burn=burn, side=side, here=None,
-                      windows=tokens.WINDOWS)
+                      windows=tokens.WINDOWS, rows=rows, shown=shown, vsc=vsc)
 
     def run_links(vs):
         """Name each run's project from its packet: a step's env carries only the wpid."""
@@ -854,6 +933,32 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                                       one("reason") or None, home)
         return back(local(one("back"), "/sched"), out)
 
+    async def sched_ide_stop(request):
+        """The pool page's Stop on an IDE job: end it now; a tab left open does
+        not start it again (docs/ide-idle-plan.md)."""
+        from ..sched import authz, control, ide as side
+        no = denied(request, "cancel")
+        if no:
+            return no
+        key = request.path_params["key"]
+        if not re.match(r"[0-9a-f]{12}\Z", key):
+            return not_found(request, "IDE %s" % key)
+        why = "stopped from the pool page by %s" % authz.principal_of(request)
+        be = ide_backend.get(key) if ide_backend is not None else None
+
+        def stop():
+            if be is not None and hasattr(be, "record"):
+                be._stop_now(why)
+                return
+            side.withdraw(key, home)
+            side.mark_stopped(key, why, home)
+            control.cancel_jobs(lambda r: r.kind == "ide" and r.wpid == key, "wpkd", why,
+                                h=home, lost=False)
+        await run_in_threadpool(stop)
+        if runner is not None:
+            runner.poke()
+        return RedirectResponse("/sched", status_code=303)
+
     def setter(what):
         async def handle(request):
             return await sched_set(request, what)
@@ -1033,8 +1138,9 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             now = clock.now()
             nodes = await run_in_threadpool(data.tree, e, now)
             card, ts = await run_in_threadpool(packet_top, e, now, nodes)
-            if card["unread"]:
-                await run_in_threadpool(mark_seen, request, e, nodes)
+            if card["unread"] and await run_in_threadpool(mark_seen, request, e, nodes):
+                # the page shows it as it is now it is seen (its Now / Next line)
+                card, ts = await run_in_threadpool(packet_top, e, now, data.tree(e, now))
             kw = dict(e=e, card=card, nodes=nodes, tasks=ts, work=work_rows(e),
                       docs=await run_in_threadpool(docs_rows, e, card),
                       dispatched=await run_in_threadpool(
@@ -3180,12 +3286,16 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         WebSocketRoute("/desk/{key}/ws", desk_ws),
         Route("/", overview),
         Route("/stats", stats_page),
+        Route("/tidy", tidy_page),
+        Route("/activity", activity_page),
+        Route("/jump.json", jump_json),
         Route("/runs", runs_page),
         Route("/runs/{sid}", run_page),
         Route("/runs/{sid}/log.txt", run_log),
         Route("/sched", sched_page),
         Route("/sched.json", sched_json),
         Route("/sched/mode", sched_mode, methods=["POST"]),
+        Route("/sched/ide/{key}/stop", sched_ide_stop, methods=["POST"]),
         Route("/packets/bulk", bulk, methods=["POST"]),
         Route("/seen", seen, methods=["POST"]),
         *[Route("/p/{project}/%s" % w, setter(w), methods=["POST"])

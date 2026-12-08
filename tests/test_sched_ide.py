@@ -105,6 +105,31 @@ def test_the_reserve_is_kept_from_agents(home, fakelocal):
     assert [s.kind for s in subs] == ["ide"]                # the IDE gets it
 
 
+def test_on_a_batch_backend_an_ide_pends_only_when_the_batch_system_does(home, fakelocal):
+    fakelocal.name = "slurm"
+    config(home, jobs=1)
+    new("aaa")
+    d = Dispatcher(backend=fakelocal)
+    _, subs = d.pass_once()
+    fakelocal.start(subs[0].ref)                            # the pool's one slot is full
+    ide.request("k1", None, ["true"], ME, "/x", home)
+    ide.request("k2", None, ["true"], ME, "/y", home)
+    _, subs = d.pass_once()
+    assert [s.kind for s in subs] == ["ide", "ide"]         # submitted anyway
+
+
+def test_on_a_batch_backend_an_ide_takes_no_step_slot(home, fakelocal):
+    fakelocal.name = "slurm"
+    config(home, jobs=1)
+    ide.request("k1", None, ["true"], ME, "/x", home)
+    d = Dispatcher(backend=fakelocal)
+    _, subs = d.pass_once()
+    assert [s.kind for s in subs] == ["ide"]
+    new("aaa")
+    _, subs = d.pass_once()
+    assert [s.kind for s in subs] == ["step"]
+
+
 def test_ide_jobs_ignore_halt_and_budget(home, fakelocal):
     from work_packet.sched import control
     config(home, budget={"measure": "usd", "amount": 0.0001, "period": "day"})
@@ -146,11 +171,11 @@ class Pool:
         self.t.join(30)
 
 
-def get_until_up(c, url, timeout=30):
+def get_until_up(c, url, timeout=30, headers=None):
     deadline = time.time() + timeout
     seen = []
     while time.time() < deadline:
-        r = c.get(url)
+        r = c.get(url, headers=headers)
         seen.append(r.status_code)
         if r.status_code == 200:
             return r, seen

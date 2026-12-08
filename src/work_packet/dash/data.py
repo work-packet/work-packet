@@ -894,22 +894,6 @@ def backlog(cols):
     return out
 
 
-def since_last(cards, since, per=3, cap=30):
-    """Since you were last here (docs/collaboration.md §8.1): each project's events
-    after ``since`` (epoch), newest first, ``per`` at most per project; ``[{"card",
-    "events", "more"}]``, the most recently active project first."""
-    out = []
-    for c in cards:
-        if not c.get("root") or c["root"].get("state") == "?":
-            continue
-        evs = views.timeline(Packet(c["root"]["path"]), since=since, limit=per + 20)
-        if evs:
-            out.append({"card": c, "events": evs[:per], "more": len(evs) - per
-                        if len(evs) > per else 0, "t": evs[0]["t"]})
-    out.sort(key=lambda x: x["t"], reverse=True)
-    return out[:cap]
-
-
 def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
     """The Overview (docs/overview.md) from ``board()``, ``side()`` and
     ``tokens.board()``: headline ``tiles``, the ``attention`` list, a row per
@@ -1018,6 +1002,84 @@ def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
         "more_coming": max(len(agent) - len(running) + len(sleepers) - coming, 0),
         "next_wake": sleepers[0]["root"]["next"].split(", ")[-1] if sleepers else "",
     }
+
+
+TIDY_KINDS = ("rot", "closeable", "stale")
+REVIEW_KINDS = ("done", "stopped")
+
+
+def region(a):
+    """Which part of Home an attention row belongs to (docs/dash-redesign-plan.md):
+    ``act`` (it waits on you), ``review`` (finished, unread) or ``tidy`` (housekeeping)."""
+    if a["kind"] in TIDY_KINDS:
+        return "tidy"
+    if a["kind"] in REVIEW_KINDS or (a["kind"] == "job" and not a["item"]["failed"]):
+        return "review"
+    return "act"
+
+
+def regions(attention):
+    """``attention`` split by ``region``: ``{"act": [...], "review": [...], "tidy": [...]}``,
+    each in the order it came."""
+    out = {"act": [], "review": [], "tidy": []}
+    for a in attention:
+        out[region(a)].append(a)
+    return out
+
+
+def watch(ov, sessions=None):
+    """Home's Watch column: what someone is working on now (yours, then the
+    runner's), what starts next, and the harness sessions that are open. Ended
+    and idle sessions are left out."""
+    live = [r for r in sessions or () if r.get("process") and r["process"] != "ended"]
+    return {"you": ov["you"], "running": ov["running"], "coming": ov["coming"],
+            "more_coming": ov["more_coming"], "sessions": live,
+            "n": len(ov["you"]) + len(ov["running"]) + len(live)}
+
+
+def rollup(rows, act):
+    """The Boards roll-up line: boards with rows in Act, by how many (so the
+    numbers add up to Act's), then the number of quiet ones."""
+    n = {}
+    for a in act:
+        n[a["card"]["board"]] = n.get(a["card"]["board"], 0) + 1
+    busy = sorted((b for b in rows if n.get(b["name"])), key=lambda b: -n[b["name"]])
+    return {"busy": [{"name": b["name"], "needs": n[b["name"]], "n": b["n"]} for b in busy],
+            "quiet": len(rows) - len(busy)}
+
+
+def activity_feed(cards, since, project=None, board=None, kinds=None, limit=300):
+    """What happened across the boards after ``since`` (epoch), newest first
+    (docs/dash-redesign-plan.md step 6): each root packet's timeline
+    (``views.timeline``) with its ``project`` and ``board``. Filters: one
+    ``project``, one ``board``, a set of event ``kinds``. Returns ``(events, more)``."""
+    out = []
+    for c in cards:
+        if not c.get("root") or c["root"].get("state") == "?":
+            continue
+        if (project and c["name"] != project) or (board and c["board"] != board):
+            continue
+        try:
+            evs = views.timeline(Packet(c["root"]["path"]), since=since)
+        except (OSError, ValueError):
+            continue
+        for ev in evs:
+            if kinds and ev.get("kind") not in kinds:
+                continue
+            out.append(dict(ev, project=c["name"], board=c["board"], wpid=c["root"]["wpid"]))
+    out.sort(key=lambda ev: ev["t"], reverse=True)
+    return out[:limit], max(len(out) - limit, 0)
+
+
+def by_day(events):
+    """``events`` grouped by local day: ``[(label, [event])]``, newest first."""
+    out = []
+    for ev in events:
+        day = datetime.fromtimestamp(ev["t"]).strftime("%A %Y-%m-%d")
+        if not out or out[-1][0] != day:
+            out.append((day, []))
+        out[-1][1].append(ev)
+    return out
 
 
 def timeline(nodes, now=None, width=900, row=22, label=150):

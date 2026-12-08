@@ -18,6 +18,7 @@
 @container (max-width: 760px) { .board { grid-template-columns: repeat(2, minmax(170px, 1fr)); } }
 @container (max-width: 420px) { .board { grid-template-columns: minmax(0, 1fr); } }
 .col.drop { outline: 2px dashed var(--link); }
+.inboxchip { display: block; font-weight: 600; text-align: center; }
 .col { background: var(--code); border-radius: 8px; padding: 0 8px 8px; min-height: 120px; }
 .col h2 { margin: 0 -4px 6px; padding: 10px 8px 4px; display: flex; justify-content: space-between;
   position: sticky; top: 0; z-index: 1; background: var(--code); }
@@ -115,9 +116,9 @@
         <input type="hidden" name="board" value="{{ here.name }}"><input type="hidden" name="back" value="/b/{{ here.name|urlencode }}">
         <button class="mini" title="Check every packet on this board for uncommitted files, commits on no remote and live work">Check all</button></form>
     </div>{% endif %}
-    {% if col == "Inbox" %}{% for d in captures %}
-    <div class="card Inbox capture">{{ ibx.row(d, inbox_projects, "/b/" ~ here.name|urlencode) }}</div>
-    {% endfor %}{% for r in inbox_requests %}<div class="card Inbox capture">{{ ibx.request(r) }}</div>{% endfor %}
+    {#- To-dos are a backlog to triage, not status: a chip here, the list on the
+        Backlog (docs/dash-redesign-plan.md step 4). Requests from others stay. -#}
+    {% if col == "Inbox" %}{% if captures %}<a class="card Inbox capture inboxchip" href="/backlog#inbox" title="Triage them on the Backlog: make a packet, merge, snooze or drop">{{ captures|length }} to-do{{ "s" if captures|length != 1 }} → triage</a>{% endif %}{% for r in inbox_requests %}<div class="card Inbox capture">{{ ibx.request(r) }}</div>{% endfor %}
     <form class="act capture-form" method="post" action="/inbox" style="margin:4px 0 8px">
       <input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="board" value="{{ here.name }}">
       <input type="hidden" name="back" value="/b/{{ here.name|urlencode }}">

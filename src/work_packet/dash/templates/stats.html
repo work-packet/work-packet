@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% import "_side.html" as sidem with context %}
 {% import "_tokens.html" as tkm %}
+{% import "_vscode.html" as vsm %}
 {#- Token use over 1, 7 or 30 days: what the Overview showed at its foot (docs/overview-recent.md §3). -#}
 {% block title %}Statistics{% endblock %}
 {% block head %}
@@ -107,6 +108,22 @@
     <td class="num">{{ r.context_tokens|tok }}</td><td class="num">{{ r.output_tokens|tok }}</td></tr>
   {% endif %}{% endfor %}
 </table></div>
+{% endif %}
+
+<h2 id="boards">Boards</h2>
+<div class="wrap"><table>
+  <tr><th>Board</th>{% for k in shown %}<th class="num">{{ k }}</th>{% endfor %}<th class="num">Projects</th><th class="num">Packets</th><th>Last step</th></tr>
+  {% for b in rows %}
+  <tr><td><a href="/b/{{ b.name|urlencode }}"><strong>{{ b.name }}</strong></a>{% if b.title %} <span class="muted">{{ b.title }}</span>{% endif %}</td>
+    {% for k, n, who in b.counts if k in shown %}<td class="num{{ ' muted' if not n }}" title="{{ who }}">{{ n }}</td>{% endfor %}
+    <td class="num">{{ b.n }}{% if b.broken %} <span class="err" title="could not be read">+{{ b.broken }}?</span>{% endif %}</td>
+    <td class="num" title="{{ b.packets_title }}">{{ b.packets }}</td>
+    <td class="muted">{{ b.last_step }}</td></tr>
+  {% endfor %}
+</table></div>
+{% if vsc %}
+<h2 id="vscode-sessions">Recent VS Code sessions</h2>
+{{ vsm.table(vsc, where=True) }}
 {% endif %}
 </div>
 </div>

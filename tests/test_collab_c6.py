@@ -259,5 +259,6 @@ def test_a_proposing_watcher(fake, tmp_path, monkeypatch):
     [d] = [d for d in inbox.items(_home()) if d.get("source") == "watch"]
     assert d["text"] == "Flaky seed (home:o/r#7)" and d["ref"]["key"] == "home:o/r#7"
     assert watch.poll(w)["proposed"] == []                 # seen: not again
-    page = _client().get("/b/main").text
+    assert "1 to-do → triage" in _client().get("/b/main").text     # a chip on the board
+    page = _client().get("/backlog").text
     assert "Flaky seed" in page and "from a watcher" in page

@@ -204,5 +204,5 @@ def test_overview_spend_today_adds_your_sessions(fake):
     home = os.environ["WPK_HOME"]
     _session(home, "c", pkt.wpid, T)                       # $6 today
     page = _client().get("/").text
-    tile = page[page.index("Spend today"):][:600]
-    assert "$6.00" in tile and "runner $0 + your sessions $6.00 · $6.00 last 7 days" in tile
+    strip = page[page.index('class="strip"'):][:2000]          # Home's status strip
+    assert "today <strong>$6.00" in strip and "runner $0 + your sessions $6.00 · $6.00 last 7 days" in strip

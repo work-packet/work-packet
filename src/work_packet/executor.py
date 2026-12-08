@@ -458,6 +458,32 @@ def _set_failed(pkt, meta, body, reason):
     _wake_parent(pkt)
 
 
+def fail_stuck(pkt, reason, by=None):
+    """RUNNABLE or SLEEPING to FAILED from outside a step: wpkd, when the
+    packet's step jobs keep ending before ``wpk step`` could run the step
+    (so no attempt was ever counted). Takes the lease."""
+    try:
+        meta, _ = pkt.load_status()
+        lease = Lease(pkt.lease_path, meta["step"] + 1, 0, 60).acquire()
+    except (OSError, frontmatter.FrontMatterError, KeyError, TypeError) as e:
+        return Outcome(USAGE, str(e))
+    except LeaseHeld as e:
+        return Outcome(LEASED, str(e))
+    try:
+        meta, body = pkt.load_status()
+        old = meta.get("state")
+        if old not in ("RUNNABLE", "SLEEPING"):
+            return Outcome(NOT_RUNNABLE, "%s: %s" % (pkt.wpid[:8], old))
+        _set_failed(pkt, meta, body, reason)
+        journal.append(pkt.journal_path, {"type": "admin", "t": _ts(), "op": "fail",
+                                          "by": by or _who(), "from": old, "to": "FAILED",
+                                          "reason": reason})
+        return Outcome(OK, "%s: %s -> FAILED" % (pkt.wpid[:8], old))
+    finally:
+        lease.release()
+        livecard.flush()
+
+
 def _fail(pkt, st, n, a, why):
     """An attempt that did not commit: steps/NNNN.failed-<run>, attempts + 1.
     The ``.pending/`` files it left are kept there for the retry's prompt."""

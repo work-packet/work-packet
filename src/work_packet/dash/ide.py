@@ -53,6 +53,10 @@ SHIM = b'<script src="/static/ide_forward.js"></script>'
 PRESENCE_SHIM = b'<script src="/static/ide_presence.js"></script>'
 # The way to the desktop, and its "a window opened" toast (docs/desktop.md §6).
 DESK_SHIM = b'<script src="/static/ide_desk.js"></script>'
+# An IDE in a slot: input beats, and the "about to stop" banner (docs/ide-idle-plan.md).
+IDLE_SHIM = b'<script src="/static/ide_idle.js"></script>'
+ACTIVE = "/__wpk/active"
+START = "/__wpk/start"
 OPEN = "/__wpk/open"
 # Secret storage for the workbench (extension sign-ins), as `code serve-web` gave it
 # (docs/ide-direct-server-plan.md §5): the page is told where to POST for its key.
@@ -725,6 +729,19 @@ class IdeStuck(IdeUnavailable):
 WAIT_S = 3                  # a job-backed server: how long a request waits before the waiting page
 
 
+SLOT_CLOSED_S = 600         # [sched.ide] closed: no tab beating, no work
+WORK_FRESH_S = 75           # the node samples every 30 s
+USER_S = 120                # a start you asked for holds this long, past a stopped job
+
+
+def _span(s):
+    return "%d min" % (s // 60) if s >= 60 else "%d s" % s
+
+
+class IdeStopped(IdeUnavailable):
+    """Its job ended and no one has asked for it since: a tab reconnecting does not."""
+
+
 class JobBackend(Backend):
     """VS Code's server in a scheduler job (docs/scheduler.md §8; plan Q5.1-Q5.2):
     asked for through ``sched/ide.py``, reached over TCP at the ``endpoint`` the
@@ -736,6 +753,11 @@ class JobBackend(Backend):
         self.by = by
         self.token_path = os.path.join(self.dir, "token")
         self._ep = None
+        # In use (docs/ide-idle-plan.md): a tab that beats, work in its terminals.
+        self.closed_s = SLOT_CLOSED_S
+        self.beat_at = None         # the last beat from a tab (none: an old page, or none yet)
+        self.work_at = float("-inf")    # the last time the node saw work in its terminals
+        self.user_at = float("-inf")    # the last start a person asked for
 
     def token(self):
         try:
@@ -832,6 +854,9 @@ class JobBackend(Backend):
             if not self._connectable():
                 if self.record() is None and not os.path.exists(ide.req_path(self.key,
                                                                              self.home)):
+                    gone = ide.stopped(self.key, self.home)
+                    if gone is not None and self._clock() - self.user_at > USER_S:
+                        raise IdeStopped(gone.get("why") or "its job ended")
                     await asyncio.get_running_loop().run_in_executor(None, self._start)
                 else:
                     self.poke()
@@ -840,6 +865,8 @@ class JobBackend(Backend):
                     if self._clock() > end:
                         raise IdeWaiting(self.state())
                     await asyncio.sleep(0.1)
+            if self.proc is None:
+                self.beat_at, self.last = None, self._clock()
             self.proc = "job"
             self.last = self._clock()
             if self._idle is None or self._idle.done():
@@ -849,6 +876,8 @@ class JobBackend(Backend):
         from ..sched import authz, ide
         private_dirs(self.home, self.key)
         self._prepare()
+        ide.clear_stopped(self.key, self.home)
+        self.user_at = float("-inf")    # used: the next stop needs you again
         if not os.path.exists(ide.req_path(self.key, self.home)):    # else asked already
             rel = self._release()
             lid = ide_launch.start(self.home, self.key, self._target(), "job")
@@ -864,12 +893,14 @@ class JobBackend(Backend):
     def _adopt(self):
         return False
 
-    def _stop_now(self):
+    def _stop_now(self, why="stopped from the board"):
         from ..sched import control, ide
         self.proc = None
         ide.withdraw(self.key, self.home)
+        if self.record() is not None:
+            ide.mark_stopped(self.key, why, self.home)
         got = control.cancel_jobs(lambda r: r.kind == "ide" and r.wpid == self.key, "wpkd",
-                                  "IDE idle or closed", h=self.home, lost=False)
+                                  why, h=self.home, lost=False)
         if got:
             self.poke()
             log.info("stopped the job of VS Code's server %s", self.key)
@@ -878,6 +909,49 @@ class JobBackend(Backend):
         """With the board: the job keeps running; the next wpkd re-attaches."""
         if self._idle is not None:
             self._idle.cancel()
+
+    # -- idle (docs/ide-idle-plan.md) ------------------------------------------
+
+    async def _idle_loop(self):
+        loop = asyncio.get_running_loop()
+        while self.proc is not None:
+            await asyncio.sleep(self.idle_tick)
+            await loop.run_in_executor(None, self._read_work)
+            why = self.idle_due()
+            if why and self.proc is not None:
+                log.info("VS Code's server %s: %s", self.key, why)
+                await loop.run_in_executor(None, self._stop_now, why)
+
+    idle_tick = 15.0
+
+    def _read_work(self):
+        """The node's ``work`` file: work seen in the last two samples, by a
+        job still writing it, counts as work now."""
+        try:
+            with open(os.path.join(self.dir, "work")) as fp:
+                w = json.load(fp)
+            t, busy = float(w["t"]), w.get("busy_at")
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if busy is not None and time.time() - t < WORK_FRESH_S and t - float(busy) < WORK_FRESH_S:
+            self.work_at = self._clock()
+
+    def idle_due(self):
+        """Why it should stop now, or None: no tab has beaten (closed, its
+        computer asleep or off the network) and its terminals did no work for
+        ``closed_s``. Whether anyone types in it does not matter."""
+        now = self._clock()
+        if self.beat_at is not None:
+            seen = self.beat_at
+        else:
+            seen = now if self.clients else self.last   # a page without the beat: connected is in use
+        if now - max(seen, self.work_at, self.forwarded) < self.closed_s:
+            return None
+        return "idle: no tab open and no work in its terminals for %s" % _span(self.closed_s)
+
+    def beat(self):
+        """A tab's beat: it is open, in front or not."""
+        self.beat_at = self._clock()
 
     def client(self):
         import httpx
@@ -1057,7 +1131,7 @@ class Backends:
     reloaded after the board restarts still finds its server."""
 
     def __init__(self, home, cfg, argv=None, clock=time.monotonic, slot=False, poke=None,
-                 transport="tcp-token"):
+                 transport="tcp-token", closed_s=None):
         """``slot``: servers run in scheduler jobs (``JobBackend``); ``poke`` wakes
         the dispatcher when one is asked for. ``transport`` (``[sched.ide]``): how
         wpkd reaches a job's server, ``tcp-token`` or ``mtls`` (``MtlsJobBackend``)."""
@@ -1068,6 +1142,7 @@ class Backends:
         self.slot = slot
         self.poke = poke
         self.transport = transport
+        self.closed_s = closed_s or SLOT_CLOSED_S  # [sched.ide] closed
         self.servers = {}
         self._lock = asyncio.Lock()
         # Set as the board stops: open WebSocket proxies close at once, so
@@ -1079,6 +1154,7 @@ class Backends:
         be = self.get(key)
         if be is None:
             raise IdeUnavailable("no VS Code server %s" % key)
+        be.user_at = be._clock()
         async with be._lock:
             await asyncio.get_running_loop().run_in_executor(None, be.end)
         await self.ensure(be)
@@ -1175,6 +1251,7 @@ class Backends:
                 cls = MtlsJobBackend if self.transport == "mtls" else JobBackend
                 be = cls(self.home, self.cfg, key, argv=self._argv, clock=self._clock,
                          poke=self.poke)
+                be.closed_s = self.closed_s
             else:
                 be = Backend(self.home, self.cfg, key, argv=self._argv, clock=self._clock)
             self.servers[key] = be
@@ -1479,6 +1556,19 @@ agent sessions would be cut off from you.</p>
 """
 RESTART = "/__wpk/restart"
 
+STOPPED = """<!doctype html><html><head><meta charset="utf-8"><title>VS Code was stopped</title></head>
+<body style="font: 15px system-ui, sans-serif; margin: 3em; color: #444">
+<h1 style="font-size: 20px">VS Code was stopped</h1>
+<p>Its job ended: %(why)s. Its slot went back to the pool, and a tab left open
+does not take it again by itself.</p>
+<form method="post" action="%(base)s/__wpk/start">
+<input type="hidden" name="back" value="%(back)s">
+<p><button>Start it again</button></p>
+</form>
+<p><a href="/sched">The pool</a></p>
+</body></html>
+"""
+
 FULL = """<!doctype html><html><head><meta charset="utf-8"><title>Too many VS Code servers</title></head>
 <body style="font: 15px system-ui, sans-serif; margin: 3em; color: #444">
 <h1 style="font-size: 20px">Too many VS Code servers</h1>
@@ -1534,7 +1624,7 @@ GONE = ("404 this VS Code page is not open on the board; open it again from "
         "the project's page\n")
 
 
-def rewrite_workbench(body, trust_off, shim, presence=False, desk=False):
+def rewrite_workbench(body, trust_off, shim, presence=False, desk=False, idle=False):
     """VS Code's HTML: the workspace-trust prompt off (V0 finding 4), and on the
     workbench page the localhost-link shim ahead of its first script, so it wraps
     ``window.open`` before ``workbench.js`` loads (port-forward plan §3.1), and
@@ -1542,7 +1632,7 @@ def rewrite_workbench(body, trust_off, shim, presence=False, desk=False):
     if trust_off:
         body = body.replace(*TRUST)
     add = (SHIM if shim else b"") + (PRESENCE_SHIM if presence else b"") + \
-        (DESK_SHIM if desk else b"")
+        (DESK_SHIM if desk else b"") + (IDLE_SHIM if idle else b"")
     if add:
         i = body.find(b"<script")
         if i >= 0:
@@ -1560,6 +1650,7 @@ async def restart_page(backends, backend, request):
     back = str(form.get("back") or "")
     if not (back == backend.base or back.startswith(backend.base + "/")) or "\\" in back:
         back = backend.base + "/"
+    backend.user_at = backend._clock()
     async with backend._lock:
         await asyncio.get_running_loop().run_in_executor(None, backend.end)
     log.warning("VS Code's server %s: ended from its page, to start again", backend.key)
@@ -1583,6 +1674,12 @@ async def proxy_http(backends, request):
         return await restart_page(backends, backend, request)
     if request.url.path == backend.base + MAKE_ROOM:
         return await make_room(backends, backend, request)
+    if request.url.path == backend.base + ACTIVE:
+        return await active(backend, request)
+    if request.url.path == backend.base + START:
+        return await start_page(backend, request)
+    if request.headers.get("sec-fetch-user") == "?1":
+        backend.user_at = backend._clock()     # a link or reload you made: it may start it
     ext = ext_resource_url(request.scope.get("raw_path", b"").decode("latin-1")
                            or request.url.path)
     if ext and request.method in ("GET", "HEAD"):
@@ -1594,6 +1691,11 @@ async def proxy_http(backends, request):
         page = GETTING if isinstance(e, IdeGetting) else WAITING
         return HTMLResponse(page % {"why": html.escape(str(e))}, status_code=503,
                             headers={"retry-after": "5"})
+    except IdeStopped as e:
+        from starlette.responses import HTMLResponse
+        back = request.url.path + ("?" + request.url.query if request.url.query else "")
+        return HTMLResponse(STOPPED % {"why": html.escape(str(e)), "base": backend.base,
+                                       "back": html.escape(back)}, status_code=503)
     except IdeStuck as e:
         from starlette.responses import HTMLResponse
         back = request.url.path + ("?" + request.url.query if request.url.query else "")
@@ -1630,10 +1732,11 @@ async def proxy_http(backends, request):
     from .. import sessionhooks
     beacon = page and sessionhooks.enabled(backend.cfg, backend.home)
     desk = page and backend.desk_state() is not None
+    idle = page and isinstance(backend, JobBackend)
     if r.headers.get("content-type", "").startswith("text/html") and (
-            trust_off or shim or beacon or desk):
+            trust_off or shim or beacon or desk or idle):
         body = await r.aread()
-        body = rewrite_workbench(body, trust_off, shim, beacon, desk)
+        body = rewrite_workbench(body, trust_off, shim, beacon, desk, idle)
         await r.aclose()
         resp = Response(body, status_code=r.status_code)
         # aread() decoded the body: it goes out as it is now
@@ -1647,6 +1750,31 @@ async def proxy_http(backends, request):
 
 
 TAB = re.compile(r"[a-z0-9]{1,16}\Z")
+
+
+async def start_page(backend, request):
+    """``POST <base>/__wpk/start`` from the stopped page: you start it again."""
+    from starlette.responses import RedirectResponse, Response
+    if request.method != "POST":
+        return Response(status_code=405)
+    form = await request.form()
+    back = str(form.get("back") or "")
+    if not (back == backend.base or back.startswith(backend.base + "/")) or "\\" in back:
+        back = backend.base + "/"
+    backend.user_at = backend._clock()
+    return RedirectResponse(back, status_code=303)
+
+
+async def active(backend, request):
+    """``POST <base>/__wpk/active`` from ``ide_idle.js``: the tab is open
+    (docs/ide-idle-plan.md)."""
+    from starlette.responses import Response
+    if request.method != "POST":
+        return Response(status_code=405)
+    beat = getattr(backend, "beat", None)
+    if beat is not None:
+        beat()
+    return Response(status_code=204)
 
 
 async def visibility(backend, request):
@@ -1686,6 +1814,8 @@ async def proxy_ws(backends, websocket):
         return await websocket.close(1008)
     try:
         await backends.ensure(backend)
+    except IdeStopped:
+        return await websocket.close(1008)     # stopped: a reconnect does not start it
     except IdeUnavailable as e:
         log.warning("web VS Code: %s", e)
         return await websocket.close(1011)

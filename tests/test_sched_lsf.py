@@ -21,7 +21,7 @@ def test_bsub_argv_per_size():
     t = Task("j", "step", "p", "w", "/proj/packets/w", sconfig.size(c, "look"), "/h/j.log",
              step=2, name="wpk:abcd:w:2")
     assert b.submit_argv(t) == [
-        "-J", "wpk:abcd:w:2", "-W", "2:05", "-n", "1", "-R", "rusage[mem=4096] span[hosts=1]",
+        "-J", "wpk:abcd:w:2", "-W", "2:05", "-n", "1", "-R", "rusage[mem=6144] span[hosts=1]",
         "-q", "normal", "-P", "dv-agents", "-G", "dv", "-o", "/h/j.log",
         "bash", "-c", "module load wpk && exec wpk step /proj/packets/w"]
     t.size, t.lost = sconfig.size(c, "sim"), "preempted"
@@ -81,7 +81,7 @@ def test_size_env_label_description():
     assert (z.text, z.title) == ("X-large", "16 cores: full-chip sims")
     assert sconfig.size(c, "look").text == "look"
     s = sizes_section([sconfig.size(c, "look"), z])
-    assert "- `xl` (X-large): 16 cores: full-chip sims" in s and "- `look`: 1 core, 4G\n" in s
+    assert "- `xl` (X-large): 16 cores: full-chip sims" in s and "- `look`: 1 core, 6G\n" in s
     from work_packet import schema
     bad = schema.validate_config({"sched": {"sizes": {"a": {"cpus": 1, "env": ["x"], "label": 1}}}})
     assert {e.field for e in bad} >= {"sched.sizes.a.env", "sched.sizes.a.label"}
@@ -124,3 +124,15 @@ def test_bjobs_missing_job_is_lost(tmp_path, monkeypatch):
     st = b.poll(["4242"])["4242"]
     assert st.state == LOST and st.reason == "unknown to the batch system"
     assert sys.executable
+
+
+def test_ide_argv_runs_on_the_node():
+    """An IDE job gets node_env like a step, and this host's interpreter path
+    (not on every node) becomes ``python3``, found through node_env's PATH."""
+    c = cfg()
+    t = Task("j", "ide", "ide", "k", "/w", sconfig.size(c, "look"), "/h/j.log", name="n",
+             argv=[sys.executable, "-m", "work_packet.sched.ide_job", "/h/ide/k", "--",
+                   sys.executable, "-m", "work_packet.sched.xproxy", "--", "/r/code-server"])
+    assert Lsf(c).submit_argv(t)[-1] == (
+        "module load wpk && exec python3 -m work_packet.sched.ide_job /h/ide/k -- "
+        "python3 -m work_packet.sched.xproxy -- /r/code-server")

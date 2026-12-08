@@ -146,7 +146,7 @@ def job(tmp_path):
 
 def test_the_job_publishes_only_public_files_and_keeps_its_key_local(job):
     names = sorted(os.listdir(job.dir))
-    assert names == ["client.crt", "endpoint", "features", "fingerprint", "server.crt"]
+    assert names == ["client.crt", "endpoint", "features", "fingerprint", "server.crt", "work"]
     assert ide_tls.fingerprint(os.path.join(job.dir, "server.crt")) == open(os.path.join(job.dir, "fingerprint")).read().strip()
     for n in names:
         assert "PRIVATE KEY" not in open(os.path.join(job.dir, n)).read()
@@ -285,7 +285,7 @@ def test_ide_job_tcp_mode_is_unchanged(tmp_path):
                           str(tmp_path / "pids"), "-", "/ide/k", "--host", "127.0.0.1", "--port", "{port}"])
     try:
         wait_for(os.path.join(d, "endpoint"))
-        assert os.listdir(d) == ["endpoint"]
+        assert sorted(os.listdir(d)) == ["endpoint", "work"]
     finally:
         stop_job(p, tmp_path / "pids")
 
@@ -354,7 +354,8 @@ def test_proxy_to_a_job_over_mtls(home, tmp_path):
             while jobs.all(home) and time.time() < deadline:
                 time.sleep(0.1)
             assert jobs.all(home) == [] and ide.endpoint(key, home) is None
-            r2, _ = get_until_up(c2, "/ide/%s/" % key)
+            # stopped stays stopped until you open it again (docs/ide-idle-plan.md)
+            r2, _ = get_until_up(c2, "/ide/%s/" % key, headers={"sec-fetch-user": "?1"})
             assert open(os.path.join(sdir, "fingerprint")).read() != fp1
             bs2.get(key)._stop_now()
             pool.poke.set()

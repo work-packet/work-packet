@@ -187,17 +187,16 @@ def test_pages(tree, client):
     for name in tree:
         assert ">%s<" % name in r.text
     assert "Needs you" in r.text and "Which colour" in r.text and "wpk answer asking" in r.text
-    # The Overview: no cards, but what needs you, the boards' counts, what runs and wakes.
+    # Home: no cards, but what needs you, what runs and wakes (docs/dash-redesign-plan.md).
     r = client.get("/")
     assert r.status_code == 200 and 'data-project=' not in r.text
-    assert "Needs you" in r.text and "Which colour" in r.text \
+    assert 'aria-label="Act"' in r.text and "Which colour" in r.text \
         and "wpk answer asking" in r.text and "/p/asking#answer" in r.text
     assert "/p/failed\"><strong>failed<" in r.text            # failed root, in the attention list
-    # the runner's column counts the queued and the running
-    assert 'title="ready, running"><a href="/b/main">2<' in r.text
+    # Watch: what runs, then what is next
     assert "/p/running/%s/live" % tree["running"][1].wpid in r.text
-    assert ">sleeping</strong>" in r.text and "Coming up" in r.text
-    up = r.text[r.text.index("Coming up"):]                  # ready first, then the sleepers
+    assert ">sleeping</strong>" in r.text and "next up" in r.text
+    up = r.text[r.text.index("next up"):]                    # ready first, then the sleepers
     assert ">QUEUED<" in up and up.index(">ready</strong>") < up.index(">sleeping</strong>")
     r = client.get("/p/done")
     assert r.status_code == 200 and "<svg" in r.text and "hello" in r.text
@@ -661,3 +660,34 @@ def test_answer_form_offers_resolve_when_shells_run(acting):
     t = TestClient(create_app(shells=object())).get("/p/q/" + root.wpid).text
     assert 'class="resolvepane panel"' in t and 'data-wpid="%s"' % root.wpid in t
     assert "Talk it through with Claude" in t and "/static/resolve.js" in t
+
+
+def test_home_regions_and_the_new_pages(tree, client):
+    """Home splits what needs you into Act / Watch / Review, housekeeping goes to
+    Tidy, and Activity, the jump box's list and Statistics' tables are there
+    (docs/dash-redesign-plan.md)."""
+    page = client.get("/").text
+    for region in ("Act", "Watch", "Review"):
+        assert 'aria-label="%s"' % region in page
+    assert "Recent activity" in page and 'href="/tidy"' in page
+    assert client.get("/tidy").status_code == 200
+    act = client.get("/activity")
+    assert act.status_code == 200 and "<h1>Activity</h1>" in act.text
+    one = client.get("/activity?project=done&days=30").text
+    assert "/p/failed\"><strong>failed<" not in one
+    items = client.get("/jump.json").json()["items"]
+    assert {n for n in tree} <= {it["t"] for it in items if it["k"] not in ("page", "board")}
+    assert {"t": "Activity", "k": "page", "u": "/activity"} in items
+    assert 'id="boards"' in client.get("/stats").text
+
+
+def test_region_of_each_attention_kind():
+    job = lambda failed: {"kind": "job", "item": {"failed": failed}}
+    assert [data.region({"kind": k}) for k in ("needs", "failed", "yourturn", "stalled")] == \
+        ["act"] * 4
+    assert [data.region({"kind": k}) for k in ("done", "stopped")] == ["review"] * 2
+    assert [data.region({"kind": k}) for k in ("rot", "closeable", "stale")] == ["tidy"] * 3
+    assert data.region(job(True)) == "act" and data.region(job(False)) == "review"
+    rows = [{"name": "a", "n": 2}, {"name": "b", "n": 1}]
+    act = [{"card": {"board": "a"}}, {"card": {"board": "a"}}]
+    assert data.rollup(rows, act) == {"busy": [{"name": "a", "needs": 2, "n": 2}], "quiet": 1}

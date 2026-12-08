@@ -47,6 +47,10 @@ class Usage:
     def of(cls, records):
         u = cls()
         for r in records:
+            if r.kind == "ide" and r.backend != "local":
+                # the batch system places it; it pends only when that pends (§8)
+                u.by_kind["ide"] = u.by_kind.get("ide", 0) + 1
+                continue
             u.add(r.project, r.cpus, r.mem_mb, r.size, r.kind, r.wpid if r.kind == "step"
                   else None, r)
         return u
@@ -67,6 +71,7 @@ class Ctx:
     ledger: object = None            # budget.ledger(): every step's spend
     reserve: object = None           # config.Size: IDE room agents never use ([sched.ide] reserve)
     ide_waiting: list = field(default_factory=list)   # IDE requests with no room yet
+    retry: dict = field(default_factory=dict)          # jobs.retries(): wpid -> marker
 
 
 def _free_after(ctx, cpus, mem_mb):
@@ -115,6 +120,20 @@ def job_pending(it, ctx):
     if getattr(rec, "state", None) == "RUNNING":
         return Reason("job", "a job is running for it (%s)" % rec.id)
     return Reason("job", "its job %s is waiting in the batch queue" % getattr(rec, "id", "?"))
+
+
+def retry(it, ctx):
+    m = ctx.retry.get(it.wpid)
+    if m is None or not m.get("until"):
+        return None
+    try:
+        if schema.parse_timestamp(m["until"]) <= ctx.now:
+            return None
+    except ValueError:
+        return None
+    return Reason("retry", "its last %s ended before the step could start (exit %s: %s)"
+                  % ("job" if m["n"] == 1 else "%d jobs" % m["n"], m.get("code"),
+                     m.get("msg") or "?"), clears_at=m["until"])
 
 
 def project_cores(it, ctx):
@@ -205,8 +224,8 @@ def backfill(it, ctx):
                   % (b.project, b.wpid[:8], b.size.name))
 
 
-GATES = (mode, project_hold, presence, project_broken, job_pending, project_cores, budget,
-         too_big, ide_first, fits, spare_room, backfill)
+GATES = (mode, project_hold, presence, project_broken, job_pending, retry, project_cores,
+         budget, too_big, ide_first, fits, spare_room, backfill)
 
 
 def first(it, ctx):

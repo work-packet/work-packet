@@ -108,7 +108,8 @@ def test_board_backlog_and_capture(fake):
                follow_redirects=False)
     assert _flash(r)[1]
     [d] = inbox.items(registry.home())
-    assert "check the DMA wrap" in c.get("/b/main").text           # the Inbox column
+    assert "1 to-do → triage" in c.get("/b/main").text             # the Inbox column's chip
+    assert "check the DMA wrap" in c.get("/backlog").text
     r = c.post("/inbox/%s/accept" % d["id"], follow_redirects=False)
     assert r.headers["location"].startswith("/new?") and "check+the+DMA+wrap" in \
         r.headers["location"]

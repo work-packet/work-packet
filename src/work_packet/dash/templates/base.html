@@ -40,6 +40,18 @@ header .crumbs { flex: 1; color: var(--muted); }
 header .crumbs a { color: var(--ink); }
 #live { font-size: 12px; color: var(--muted); cursor: pointer; border: 1px solid var(--line);
   border-radius: 10px; padding: 1px 8px; background: none; }
+#jumpbtn { font-size: 12px; color: var(--muted); cursor: pointer; border: 1px solid var(--line);
+  border-radius: 10px; padding: 1px 8px; background: none; min-width: 12em; text-align: left; }
+#jumpbtn kbd { float: right; font-size: 10px; border: 1px solid var(--line); border-radius: 3px; padding: 0 4px; margin-left: 8px; }
+#jump { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,.25); display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; }
+#jump[hidden] { display: none; }
+#jump .jbox { width: min(560px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.25); overflow: hidden; }
+#jump input { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); outline: none; }
+#jump ul { list-style: none; margin: 0; padding: 4px 0; max-height: 50vh; overflow-y: auto; }
+#jump li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 14px; cursor: pointer; }
+#jump li.on { background: var(--code); } #jump li .k { color: var(--muted); font-size: 12px; }
+#jump .jhint { font-size: 11.5px; color: var(--muted); padding: 4px 14px 6px; border-top: 1px solid var(--line); }
+li.kfocus { outline: 2px solid var(--link); outline-offset: -2px; }
 main { padding: 16px; max-width: 1600px; margin: 0 auto; }
 @media (max-width: 640px) { header .ver { display: none; } }
 h1 { font-size: 20px; margin: 0 0 12px; }
@@ -275,6 +287,7 @@ body.con-open main { padding-bottom: 46vh; }
   <a class="brand" href="/">wpk dash</a>
   <span class="crumbs">{% if crumb_board %}/ <a href="/b/{{ crumb_board|urlencode }}" title="The board">{{ crumb_board }}</a> {% endif %}{% block crumbs %}{% endblock %}</span>
   {% if live %}<button id="live" type="button" data-refresh-ms="{{ refresh_ms or refresh_s * 1000 }}" title="Refresh every {{ ((refresh_ms or refresh_s * 1000) / 1000)|round(1) }} s">live</button>{% endif %}
+  <button id="jumpbtn" type="button" data-jump title="Jump to a project, board or page (Ctrl-K or /)">jump… <kbd>/</kbd></button>
   <button id="contoggle" type="button" data-console title="Console: ask about this page, or run slash commands (`)">console</button>
   <a class="newtask" href="/new{% if here and here.name %}?board={{ here.name|urlencode }}{% endif %}"{% if here and here.name %} title="A new packet on {{ here.name }}"{% endif %}>New packet</a>
   <span class="muted ver" style="font-size:12px" title="{{ 'This server runs due packets' if runner else 'Nothing runs packets here: start with --run, or use wpk tick' }}">{{ 'runner on' if runner else 'runner off' }} · {% if user %}{{ user }}{% if signout %} <form method="post" action="/logout" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf }}"><button type="submit" class="linkish" style="font-size:12px;background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer">sign out</button></form>{% endif %} · {% endif %}work-packet {{ version }}</span>
@@ -288,6 +301,7 @@ body.con-open main { padding-bottom: 46vh; }
   <input type="text" autocomplete="off" spellcheck="false" placeholder="Ask about this page, or /show, /pause, /note …  (Tab completes, ↑ history)" aria-label="Console command">
 </section>
 <script src="/static/pane.js"></script>
+<script src="/static/jump.js?v={{ asset_v }}"></script>
 <script src="/static/console.js?v={{ asset_v }}"></script>
 {% endif %}
 {% if live %}

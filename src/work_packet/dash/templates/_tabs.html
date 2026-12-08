@@ -17,11 +17,20 @@
 nav.ptabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); margin: 0 0 14px; }
 nav.ptabs a { padding: 6px 14px; text-decoration: none; color: var(--muted); border: 1px solid transparent; border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -1px; }
 nav.ptabs a.on { color: var(--ink); border-color: var(--line); background: var(--bg); font-weight: 600; }
+.phead { position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 6px 0 4px; margin: -6px 0 4px; border-bottom: 1px solid var(--line); }
+.phead h1 { margin: 0 0 2px; }
+.nowmain { font-size: 15px; }
 </style>
-<h1 style="margin-bottom:4px">{{ e.name }}
+{#- Sticky: the name, its state, and Now / Next stay in view while you scroll
+    (docs/dash-redesign-plan.md step 5). -#}
+<div class="phead">
+<h1>{{ e.name }}
   {% if card.running %}<span class="state running pulse">RUNNING</span>{% endif %}{{ pz.badge(card) }}
   {% if card.root and card.root.state == "NEEDS_INPUT" and not card.running %}<a class="state NEEDS_INPUT" href="{{ base }}#answer" title="Answer its questions">NEEDS_INPUT</a>
   {% elif card.root %}<span class="state {{ card.root.state }}">{{ card.root.state }}</span>{% endif %}</h1>
+{% if card.ball %}<div class="nowmain"><span class="muted">Now:</span> {{ {"runner": "the runner is on it", "you": "you have it", "you + runner": "you and the runner are both on it", "nobody": "nobody is on it"}.get(card.driver, card.driver or "nobody is on it") }}
+  · <span class="muted">Next:</span> <strong>{{ {"you": "yours", "agent": "the runner's", "scheduled": "scheduled", "external": "a job's", "nobody": "none"}.get(card.ball.who, card.ball.who) }}</strong> ({{ card.ball.text }})</div>{% endif %}
+</div>
 {% if e.closed %}<p class="panel" style="margin:0 0 8px">Closed: off every board, shown read-only{{ " from history" if e.origin }}. <a href="/closed/{{ e.closed|urlencode }}">Reopen, delete its folder or forget it</a></p>{% endif %}
 {% set og = origin_of(e) %}{% if og and (og.label or og.by) %}<p class="muted" style="margin:0 0 6px;font-size:13px">{% if og.label %}From {% if og.url %}<a href="{{ og.url }}">{{ og.label }}</a>{% else %}{{ og.label }}{% endif %}{% endif %}{% if og.by %}{{ " · " if og.label }}made by {% if og.by.project %}<a href="/p/{{ og.by.project|urlencode }}">{{ og.by.name }}</a>{% else %}{{ og.by.name }}{% endif %}{% if og.batch %} <span title="made in one dispatch with its siblings">({{ og.batch }})</span>{% endif %}{% endif %}{% if og.pr %} · handed off as <a href="{{ og.pr.url }}">pull request #{{ og.pr.number }}</a>{% endif %}</p>{% endif %}
 {% set dsp = dispatched|default([]) %}{% if dsp %}<p class="muted" style="margin:0 0 6px;font-size:13px">Dispatched: {% for d in dsp %}<a href="/p/{{ d.name|urlencode }}">{{ d.name }}</a> <span class="badge {{ d.state }}">{{ d.state }}</span>{% if d.deliver %} <span title="delivery">· {{ d.deliver }}</span>{% endif %}{{ ", " if not loop.last }}{% endfor %}{% set b0 = dsp[0] %}{% if b0.batch %} · <a href="/b/{{ b0.board|urlencode }}?batch={{ b0.batch|urlencode }}">the batch on its board</a>{% endif %}</p>{% endif %}
@@ -104,7 +113,7 @@ nav.ptabs a.on { color: var(--ink); border-color: var(--line); background: var(-
   {% endif %}
 </div>
 <nav class="ptabs" aria-label="packet">
-  {% for key, label, href in (("overview", "Overview", base), ("tasks", "Tasks", base ~ "/tasks"), ("steps", "Steps", base ~ "/steps"), ("cost", "Cost", base ~ "/cost"), ("settings", "Settings", base ~ "/settings"), ("console", "Console", base ~ "/console")) %}
+  {% for key, label, href in (("overview", "Overview", base), ("tasks", "Tasks", base ~ "/tasks"), ("steps", "Steps", base ~ "/steps"), ("cost", "Cost", base ~ "/cost"), ("settings", "Settings", base ~ "/settings"), ("console", "Console", base ~ "/console"), ("activity", "Activity", "/activity?project=" ~ (e.name|urlencode))) %}
   <a href="{{ href }}"{% if key == active %} class="on" aria-current="page"{% endif %}>{{ label }}</a>
   {% endfor %}
 </nav>

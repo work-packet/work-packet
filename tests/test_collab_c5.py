@@ -109,7 +109,7 @@ def test_desk_reply_to_a_waiting_session(fake, monkeypatch, tmp_path):
                   session="s", turn="waiting")
     c = _client()
     page = c.get("/").text
-    assert ">YOUR TURN<" in page and 'form="reply-' in page
+    assert ">YOUR TURN<" in page and 'name="note"' in page
     r = c.post("/p/a/%s/act" % pkt.wpid, data={"action": "note", "note": "try seed 7",
                                                "back": "overview"}, follow_redirects=False)
     assert r.status_code == 303

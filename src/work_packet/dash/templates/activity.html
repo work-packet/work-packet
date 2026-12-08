@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% import "_side.html" as sidem with context %}
+{% import "_activity.html" as acm %}
+{#- What happened, newest first, across the boards (docs/dash-redesign-plan.md step 6). -#}
+{% block title %}Activity{% endblock %}
+{% block head %}<style>
+{{ acm.style() }}
+form.filters { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 0 0 12px; font-size: 13px; }
+form.filters label { display: inline-flex; gap: 4px; align-items: center; }
+h3.day { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 14px 0 4px; }
+</style>{% endblock %}
+{% block main %}
+{% set kinds_all = (("step", "steps"), ("failure", "failures"), ("waiting", "questions"), ("checkpoint", "checkpoints"), ("handoff", "hand-offs"), ("note", "notes"), ("job", "jobs"), ("config", "settings")) %}
+{% set qs = ("&project=" ~ (project|urlencode) if project else "") ~ ("&board=" ~ (board|urlencode) if board else "") %}
+<div class="withside">
+{{ sidem.tab(side, None, "activity") }}
+<div>
+<div class="titlebar"><h1>Activity</h1>
+  <span class="muted">{{ n }} event{{ "s" if n != 1 }}{% if more %} (and {{ more }} older: narrow it){% endif %}{% if project %} on <a href="/p/{{ project|urlencode }}">{{ project }}</a>{% endif %}{% if board %} on {{ board }}{% endif %}</span>
+  <span class="tabs right">{% for d in (1, 7, 30) %}<a class="{{ 'on' if d == span }}" href="/activity?days={{ d }}{{ qs }}">{{ "24 hours" if d == 1 else "%d days" % d }}</a>{% endfor %}</span></div>
+<form class="filters" method="get" action="/activity">
+  <input type="hidden" name="days" value="{{ span }}">
+  {% if side|length > 1 %}<label>board <select name="board"><option value="">all</option>{% for b in side %}<option{{ " selected" if b.name == board }}>{{ b.name }}</option>{% endfor %}</select></label>{% endif %}
+  <label>project <input name="project" list="act-projects" value="{{ project or '' }}" placeholder="all" style="width:14em"></label>
+  <datalist id="act-projects">{% for p in projects %}<option value="{{ p }}">{% endfor %}</datalist>
+  {% for k, label in kinds_all %}<label><input type="checkbox" name="kind" value="{{ k }}"{{ " checked" if k in kinds }}>{{ label }}</label>{% endfor %}
+  <button class="mini">Show</button>{% if project or board or kinds %} <a class="muted" href="/activity?days={{ span }}">clear</a>{% endif %}
+</form>
+{% if days %}
+{% set ns = namespace(div=False) %}
+{% for day, evs in days %}
+<h3 class="day">{{ day }}</h3>
+<ul class="feed">
+{% for ev in evs %}
+  {% if since and not ns.div and ev.t <= since %}{% set ns.div = True %}<li class="sincediv">since you last looked ↑</li>{% endif %}
+  {{ acm.row(ev, not project, side|length > 1 and not board) }}
+{% endfor %}
+</ul>
+{% endfor %}
+{% else %}<p class="muted">Nothing happened in this window.</p>{% endif %}
+</div>
+</div>
+{% endblock %}

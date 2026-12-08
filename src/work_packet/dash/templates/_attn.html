@@ -1,0 +1,121 @@
+{#- One attention row for Home's Act and Review columns and the Tidy page
+    (docs/dash-redesign-plan.md): a pill, the project, one line of what it is, one
+    primary action, and the rest in a ⋯ menu. Import "with context" (csrf, ide,
+    ide_web). ``id``: unique on the page (the row's forms are named after it);
+    ``back``: where the forms come back to; ``boards``: show the board badge. -#}
+{% import "_open.html" as om with context %}
+{% import "_plan.html" as plm with context %}
+
+{% macro pill(a) -%}{% set c = a.card %}
+{% if a.kind == "needs" %}<a class="state NEEDS_INPUT" href="/p/{{ c.name|urlencode }}#answer" title="Answer its questions">ASKS</a>
+{% elif a.kind == "stalled" %}<span class="state NEEDS_INPUT" title="A request this project sent: nobody is working on it">REQUEST</span>
+{% elif a.kind == "stuck" %}<span class="state NEEDS_INPUT" title="It sleeps although a child stopped">ASLEEP</span>
+{% elif a.kind == "blocked" %}<span class="state FAILED" title="Claude waits on a permission prompt">BLOCKED</span>
+{% elif a.kind == "yourturn" %}<span class="state NEEDS_INPUT" title="Claude ended its turn: it is your move">YOUR TURN</span>
+{% elif a.kind == "stale" %}<span class="state idle" title="A session that said it was working has gone quiet">QUIET</span>
+{% elif a.kind == "done" %}{% if c.lifecycle == "open" %}<span class="state COMPLETED" title="The runner finished: look it over, then mark it done or hand it the next thing">REVIEW</span>{% else %}<span class="state COMPLETED">DONE</span>{% endif %}
+{% elif a.kind == "stopped" %}<span class="state COMPLETED" title="Stopped by a limit">STOPPED</span>
+{% elif a.kind == "job" %}<a class="state {{ 'FAILED' if a.item.failed else 'COMPLETED' }}" href="/p/{{ c.name|urlencode }}/jobs/{{ a.item.job }}" title="A command you ran for it ended">JOB</a>
+{% elif a.kind == "atrisk" %}<span class="state NEEDS_INPUT" title="It may miss its due date: decide what gives">AT RISK</span>
+{% elif a.kind == "rot" %}<span class="state idle" title="Parked and untouched for longer than its priority allows: pick it up, lower it, or drop it">STALE</span>
+{% elif a.kind == "closeable" %}{% if a.item.clean %}<span class="state idle" title="Done, and its last check found nothing outstanding">READY TO CLOSE</span>{% else %}<span class="state idle" title="Done, but its folder holds work that is nowhere else">NOT SAVED</span>{% endif %}
+{% else %}<span class="state FAILED">FAILED</span>{% endif %}
+{%- endmacro %}
+
+{#- The one line of what it is, and its full text on hover. -#}
+{% macro what(a) -%}{% set c = a.card %}
+{% if a.kind == "needs" %}{% set t = c.root.reason or "has a question" %}
+{% elif a.kind == "failed" %}{% set t = (c.root.reason if c.root else "") or "failed" %}
+{% elif a.kind == "trouble" %}{% set t = "%d packet%s below the root failed"|format(c.trouble, "s" if c.trouble != 1 else "") %}
+{% elif a.kind == "stalled" %}{% set t = "request %s to %s is %s at step %s: %s · nobody is working on it"|format(a.req.id, a.req.project, a.req.state, a.req.step, a.req.reason or "no reason") %}
+{% elif a.kind == "stuck" %}{% set parts = [] %}{% for ch in a.pkt.children %}{% set _ = parts.append(ch.short ~ " is " ~ ch.state) %}{% endfor %}{% set t = (a.pkt.name or a.pkt.short) ~ " sleeps, but " ~ parts|join(", ") %}
+{% elif a.kind in ("done", "stopped") %}{% set t = c.unread.outcome or ("finished" if a.kind == "done" else "stopped") %}
+{% else %}{% set t = a.item.text %}{% endif %}
+<span class="ell{{ ' err' if a.kind == 'failed' or (a.kind == 'job' and a.item.failed) }}" title="{{ t }}">{{ t }}</span>
+{%- endmacro %}
+
+{% macro when(a) -%}{% set c = a.card %}
+{% if a.kind in ("done", "stopped") %}{% set u = c.unread %}{{ u.ago }}{% if u.task > 1 %} · task {{ u.task }}{% endif %}{% if u.cost_usd %} · {{ u.cost_usd|money }}{% endif %}
+{% elif a.item and a.item.since %}<span title="{{ a.item.since|epoch }}">{{ a.item.since|age }} ago</span>
+{% elif c.root and c.root.updated %}<span title="{{ c.root.updated|when }}">{{ c.root.updated.timestamp()|age }} ago</span>{% endif %}
+{%- endmacro %}
+
+{% macro row(a, id, back, boards=False) -%}{% set c = a.card %}
+<li class="arow k-{{ a.kind }}">
+  <div class="l1">{{ pill(a) }} <a href="/p/{{ c.name|urlencode }}"><strong>{{ c.name }}</strong></a>
+    {% if boards %}<a class="bd" href="/b/{{ c.board|urlencode }}">{{ c.board }}</a>{% endif %}
+    <span class="ago muted">{{ when(a) }}</span></div>
+  <div class="l2">{{ what(a) }}{% if a.kind in ("done", "stopped") and c.unread.pr %} <a href="{{ c.unread.pr.url }}">PR #{{ c.unread.pr.number }}</a>{% endif %}</div>
+  <div class="acts">
+  {#- the primary action -#}
+  {% if a.kind == "needs" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}#answer">Answer</a>
+  {% elif a.kind == "stalled" %}{% if a.req.state == "NEEDS_INPUT" %}<a class="mini primary" href="/p/{{ a.req.project|urlencode }}#answer">Answer</a>{% else %}<button class="mini primary" form="{{ id }}" title="Start the delegate: it becomes RUNNABLE">Hand off</button>{% endif %}
+  {% elif a.kind == "stuck" %}<button class="mini primary" form="{{ id }}" title="Run it now">Wake</button>
+  {% elif a.kind in ("done", "stopped") %}<a class="mini primary" href="/p/{{ c.name|urlencode }}" title="Read what it did (opening it marks it seen)">Review</a>
+  {% elif a.kind == "job" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/jobs/{{ a.item.job }}">Open</a>
+  {% elif a.kind in ("blocked", "yourturn", "stale") %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/{{ c.root.wpid }}#vscode-sessions">Open</a>
+  {% elif a.kind == "atrisk" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/compose" title="Give the runner more of it now">Hand off</a>
+  {% elif a.kind == "rot" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/compose" title="Give it to the runner">Hand off…</a>
+  {% elif a.kind == "closeable" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/close" title="Off the board, into history: shows what is outstanding first">Close…</a>
+  {% else %}<a class="mini primary" href="/p/{{ c.name|urlencode }}">Open</a>{% endif %}
+  {#- everything else -#}
+  <details class="more"><summary class="mini" title="More" aria-label="more for {{ c.name }}">⋯</summary>
+    <span class="moreitems">
+    {% if a.kind not in ("done", "stopped", "failed", "trouble") %}<a class="mini" href="/p/{{ c.name|urlencode }}">Open</a>{% endif %}
+    {% if a.kind == "needs" %}<span class="muted">or <code>wpk answer {{ c.name }}</code></span>{% endif %}
+    {% if a.kind == "stalled" %}<a class="mini" href="/p/{{ a.req.project|urlencode }}">Open {{ a.req.project }}</a>{% endif %}
+    {% if a.kind == "done" and c.lifecycle == "open" %}
+      <button class="mini" form="{{ id }}" title="It is finished: take it off the active views (Reopen brings it back)">Done</button>
+      <a class="mini" href="/p/{{ c.name|urlencode }}/close" title="Off the board, into history: shows what is outstanding first">Close…</a>
+      <a class="mini" href="/p/{{ c.name|urlencode }}/compose" title="Hand the runner the next thing to do">Next…</a>
+      {{ om.menu(c, key=id ~ "-") }}{% endif %}
+    {% if a.kind in ("done", "stopped") %}<button class="mini" form="seen-one" name="project" value="{{ c.name }}" title="Take it off the list without opening it">Mark seen</button>{% endif %}
+    {% if a.kind == "yourturn" %}<input form="{{ id }}" name="note" placeholder="reply: it reaches Claude with your next prompt" aria-label="reply" required><button class="mini" form="{{ id }}" name="action" value="note" title="The board cannot type into your session: the reply waits as a note">Send reply</button>{% endif %}
+    {% if a.kind in ("atrisk", "rot") %}{{ plm.menu(c.name, c.plan, back) }}{% endif %}
+    {% for u, label in (("1h", "Snooze 1 hour"), ("tomorrow", "Snooze until tomorrow"), ("change", "Snooze until it changes")) %}<button class="mini" form="snooze-form" name="item" value="{{ a.key }}@@{{ u }}" title="Hide it for a while; anything new about it brings it back">{{ label }}</button>{% endfor %}
+    </span></details>
+  </div>
+</li>
+{%- endmacro %}
+
+{#- The forms the rows' buttons post through (rows hold no forms of their own, so a
+    menu with forms can sit in them). -#}
+{% macro forms(rows, prefix) -%}
+{% for a in rows %}{% set id = prefix ~ loop.index %}
+{% if a.kind == "stalled" and a.req.state != "NEEDS_INPUT" %}
+<form id="{{ id }}" method="post" action="/p/{{ a.req.project|urlencode }}/{{ a.req.wpid }}/act">
+  <input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="action" value="handoff">
+  <input type="hidden" name="back" value="overview"></form>
+{% elif a.kind == "yourturn" %}
+<form id="{{ id }}" method="post" action="/p/{{ a.card.name|urlencode }}/{{ a.card.root.wpid }}/act">
+  <input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="back" value="overview"></form>
+{% elif a.kind == "done" and a.card.lifecycle == "open" %}
+<form id="{{ id }}" method="post" action="/p/{{ a.card.name|urlencode }}/{{ a.card.root.wpid }}/act">
+  <input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="action" value="done">
+  <input type="hidden" name="back" value="overview"></form>
+{% elif a.kind == "stuck" %}
+<form id="{{ id }}" method="post" action="/p/{{ a.card.name|urlencode }}/{{ a.pkt.wpid }}/act">
+  <input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="action" value="wake">
+  <input type="hidden" name="back" value="overview"></form>
+{% endif %}{% endfor %}
+{%- endmacro %}
+
+{% macro style() -%}
+ul.alist { list-style: none; margin: 0; padding: 0; }
+ul.alist li.arow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px;
+  padding: 6px 10px; border-bottom: 1px solid var(--line); }
+ul.alist li.arow:last-child { border-bottom: 0; }
+ul.alist .l1 { grid-column: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+ul.alist .l2 { grid-column: 1; min-width: 0; font-size: 13px; }
+ul.alist .acts { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: 4px; align-items: center; }
+ul.alist .ago { font-size: 12px; }
+ul.alist .ell { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bd { font-size: 11px; border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; color: var(--muted); }
+.mini.primary { font-weight: 600; border-color: var(--link); }
+details.more { display: inline-block; position: relative; }
+details.more > summary { list-style: none; cursor: pointer; }
+details.more > summary::-webkit-details-marker { display: none; }
+details.more .moreitems { position: absolute; right: 0; z-index: 7; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 190px; white-space: nowrap; }
+.state.idle { background: var(--unknown); }
+{%- endmacro %}

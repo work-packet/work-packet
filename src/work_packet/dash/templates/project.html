@@ -30,7 +30,7 @@
 {% if rp %}<div style="margin-top:12px">{{ rpm.panel(e, rp, "/p/" ~ e.name|urlencode ~ "/" ~ rp.wpid ~ "#steps") }}</div>{% endif %}
 {% if vsc %}
 <h2 id="vscode-sessions">VS Code sessions</h2>
-{{ vsm.table(vsc, where=True) }}
+{{ vsm.folded(vsc, where=True) }}
 {{ vsm.scribe_switch(scribe_on, "/p/" ~ (e.name|urlencode) ~ "#vscode-sessions", csrf) }}
 {% endif %}
 {% if sv.me or sv.splits %}

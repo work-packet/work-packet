@@ -146,7 +146,7 @@ SCHED_DEFAULTS = {                    # docs/scheduler.md §10
     "tz": "",
     "start_mode": "run",               # run | drain: when control.toml is missing
     "node_env": "",
-    "sizes": {"look": {"cpus": 1, "mem": "4G"}},
+    "sizes": {"look": {"cpus": 1, "mem": "6G"}},
     "budget": {},
     "slurm": {},
     "lsf": {},
@@ -207,7 +207,7 @@ SCHED_BUDGET_DEFAULTS = {             # §4; Q2
 SCHED_BACKEND_KEYS = {
     "slurm": ("bin", "partition", "account", "extra", "poll"),
     "lsf": ("bin", "queue", "project", "extra", "poll"),
-    "ide": ("reserve", "run_limit", "slot", "transport"),
+    "ide": ("reserve", "run_limit", "slot", "transport", "closed"),
 }
 _MEM_RX = re.compile(r"^(\d+)([KMGT]?)$")
 IDE_TRANSPORTS = ("tcp-token", "mtls")    # docs/scheduler.md §8.1
@@ -866,7 +866,7 @@ def validate_sched(t):
             elif k == "extra":
                 if not _strs(v[k]):
                     out.append(_err("sched.%s.extra" % sub, "must be a list of strings"))
-            elif k in ("poll", "run_limit") and v[k]:
+            elif k in ("poll", "run_limit", "closed") and v[k]:
                 try:
                     parse_duration(v[k])
                 except ValueError as e:

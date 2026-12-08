@@ -76,7 +76,7 @@ def test_the_overview_shows_recent_sessions_across_packets(short_home, tmp_path,
                                                            source):
     pkt = _setup(short_home, tmp_path, monkeypatch, source)
     with _owner(short_home) as c:
-        page = c.get("/").text
+        page = c.get("/stats").text                     # moved off Home (dash-redesign-plan)
     sec = page.split('id="vscode-sessions"')[1]
     order = [sec.index(x[:8]) for x in (SID[3], SID[0], SID[2], SID[1])]
     assert order == sorted(order)

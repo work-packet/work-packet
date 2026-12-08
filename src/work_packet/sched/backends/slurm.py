@@ -7,6 +7,7 @@ Polite to the controller: one ``squeue`` for every live job per poll, and
 import os
 import shlex
 import subprocess
+import sys
 
 from ... import schema
 from . import DONE, LOST, PENDING, RUNNING, Backend, BackendError, JobState
@@ -55,12 +56,19 @@ def utc(v):
         return None
 
 
+def on_node(argv):
+    """An IDE job's ``argv`` with this process's interpreter, a path on this
+    host that the node may not have, as ``python3``: found on the node through
+    node_env's PATH, as ``wpk`` is for a step."""
+    return ["python3" if a == sys.executable else a for a in argv]
+
+
 def node_command(cfg, path, lost=None, size=None, argv=None):
     """What a job runs: ``node_env``, the size's ``env`` lines, and ``wpk step``
     (or ``argv``, an IDE job's command: it gets the same environment, so
     ``claude`` and ``codex`` in its terminals are set up like a step's)."""
     if argv:
-        cmd = " ".join(shlex.quote(a) for a in argv)
+        cmd = " ".join(shlex.quote(a) for a in on_node(argv))
     else:
         cmd = "wpk step %s" % shlex.quote(path)
         if lost:

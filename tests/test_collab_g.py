@@ -228,11 +228,12 @@ def test_desk_rows_offer_open_and_next(tmp_path, fake, monkeypatch):
     presence.beat(e["path"], "shell-1", None, kind="shell", by="me")    # you: In progress
     page = _client().get("/").text
     i = page.index('id="running"')
-    assert "openmenu" in page[i:page.index("Coming up", i)]
-    # rotting while parked: a STALE row with Plan and Hand off
+    assert "openmenu" in page[i:page.index("next up", i)]
+    # rotting while parked: a STALE row with Plan and Hand off, on Tidy, not Home
     presence.end(e["path"], "shell-1")
     monkeypatch.setattr(planning, "ROT_DAYS", {k: -1 for k in planning.ROT_DAYS})
-    page = _client().get("/").text
+    assert ">STALE<" not in _client().get("/").text
+    page = _client().get("/tidy").text
     assert ">STALE<" in page and "untouched for" in page and "/p/a/compose" in page
 
 

@@ -245,10 +245,13 @@ class Board:
             scfg = sconfig.load(self.home)
             slot = side.enabled(scfg)
             transport = (scfg.get("ide") or {}).get("transport") or "tcp-token"
-        except registry.ConfigError:
-            slot, transport = False, "tcp-token"
+            idle = {k: schema.parse_duration(v) for k, v in (scfg.get("ide") or {}).items()
+                    if k == "closed" and v}     # docs/ide-idle-plan.md
+        except (registry.ConfigError, ValueError):
+            slot, transport, idle = False, "tcp-token", {}
         self.ide = Backends(self.home, ide_cfg.load_config(self.home), slot=slot,
-                            poke=runner.poke if runner is not None else None, transport=transport)
+                            poke=runner.poke if runner is not None else None, transport=transport,
+                            closed_s=idle.get("closed"))
         from .agent import Agents
         self.agents = Agents(self.home)
         self.app = create_app(home, runner=runner, shells=self.shells, ide_backend=self.ide,

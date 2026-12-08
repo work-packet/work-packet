@@ -85,3 +85,38 @@ def enabled(cfg):
     if v is None or v == "":
         return cfg.get("backend", "local") != "local"
     return bool(v)
+
+
+def stopped_path(key, h=None):
+    return os.path.join(h or registry.home(), "ide", "servers", key, "stopped.json")
+
+
+def mark_stopped(key, why, h=None, replace=True):
+    """The IDE's job ended without anyone starting it again: until someone does,
+    a tab that reconnects by itself does not (docs/ide-idle-plan.md). Only for a
+    server the board opened (its directory exists). ``replace=False`` keeps a
+    reason already given (the board's, ahead of the dispatcher's)."""
+    p = stopped_path(key, h)
+    if not os.path.isdir(os.path.dirname(p)) or (not replace and os.path.exists(p)):
+        return
+    fsutil.atomic_write(p, json.dumps({"why": why, "t": schema.format_timestamp(clock.now())})
+                        + "\n")
+
+
+def stopped(key, h=None):
+    """``{why, t}`` while the IDE stays stopped, or None."""
+    try:
+        with open(stopped_path(key, h)) as fp:
+            d = json.load(fp)
+        return d if isinstance(d, dict) else {"why": ""}
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return {"why": ""}
+
+
+def clear_stopped(key, h=None):
+    try:
+        os.unlink(stopped_path(key, h))
+    except FileNotFoundError:
+        pass

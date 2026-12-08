@@ -7,7 +7,6 @@ through DFM; those are not the pool's and are not counted here.
 import json
 import os
 import re
-import shlex
 import subprocess
 from datetime import datetime
 
@@ -128,8 +127,7 @@ class Lsf(Backend):
         if self.common["project"]:
             argv += ["-P", self.common["project"]]
         argv += self.common["extra"] + list(z.extra) + ["-o", task.log]
-        cmd = " ".join(shlex.quote(a) for a in task.argv) if task.argv else \
-            node_command(self.cfg, task.path, task.lost, z)
+        cmd = node_command(self.cfg, task.path, task.lost, z, argv=task.argv)
         return argv + ["bash", "-c", cmd]
 
     def submit(self, task):

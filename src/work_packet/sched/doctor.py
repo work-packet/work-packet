@@ -121,11 +121,18 @@ def _probe(h, cfg):
     from .jobs import jobs_dir, new_id
     b = get_backend(cfg, h)
     paths = [h] + [e["path"] for e in registry.entries(h)]
+    # The home by its config.toml, not just a directory: a node whose ~/.wpk is
+    # a local directory in place of the shared one has the path but not the home.
+    tests = [os.path.join(h, "config.toml")] + paths[1:]
     script = "; ".join(["echo start $(date +%s)"] +
-                       ["test -d %s && echo seen %s || echo unseen %s" % (
-                           shlex.quote(p), shlex.quote(p), shlex.quote(p)) for p in paths] +
+                       ["test -e %s && echo seen %s || echo unseen %s" % (
+                           shlex.quote(t), shlex.quote(p), shlex.quote(p))
+                        for t, p in zip(tests, paths)] +
                        ["command -v %s >/dev/null && echo have %s || echo lack %s" % (t, t, t)
                         for t in _node_tools(h)] +
+                       # IDE jobs run `python3 -m work_packet...` (backends/slurm.py on_node)
+                       ["python3 -c 'import work_packet' 2>/dev/null && echo have python3 "
+                        "|| echo lack python3"] +
                        ["echo clock $(date +%s)"])
     env = (cfg.get("node_env") or "").strip()
     jid = new_id()
@@ -187,6 +194,12 @@ def _probe(h, cfg):
                               "(a module load or a venv activate)"]))
         else:
             out.append(Check("ok", "%s found on the node" % tool))
+    if "python3" in seen["lack"]:
+        out.append(Check("missing", "python3 on the node's PATH cannot import work_packet",
+                         "IDE jobs run it: `python3 -m work_packet.sched.ide_job`",
+                         ["put wpk's venv first on PATH in [sched] node_env"]))
+    else:
+        out.append(Check("ok", "python3 on the node has work_packet"))
     if node_clock is not None:
         # The node read its clock between our submit (t0) and now: outside that
         # window by more than SKEW_S, the clocks disagree.

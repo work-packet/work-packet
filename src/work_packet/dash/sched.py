@@ -14,7 +14,7 @@ log = logging.getLogger("wpk.dash")
 
 EVENT_TYPES = ("mode", "hold", "prio", "size", "next", "lost", "cancelled", "pending_long",
                "gate", "backend_down", "backend_up", "cap", "grant_expired", "wpkd_start",
-               "wpkd_stop")
+               "wpkd_stop", "stuck")
 MODES = {"run": "running", "drain": "halted", "stop": "stopped"}
 
 

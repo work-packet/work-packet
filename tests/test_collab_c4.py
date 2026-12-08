@@ -98,14 +98,14 @@ def test_the_desk(fake, monkeypatch):
     _claude(e["path"], "blocked", now - 300, tool="Bash")
     c = _client()
     page = c.get("/").text
-    assert ">BLOCKED<" in page and "wants to run Bash" in page and "Reviews" in page
+    assert ">BLOCKED<" in page and "wants to run Bash" in page and 'aria-label="Review"' in page
     # snooze it: it goes, and says so
     k = [a["key"] for a in data.overview(*_ov()).get("attention") if a["kind"] == "blocked"][0]
     r = c.post("/attention/snooze", data={"item": k + "@@1h", "back": "/"},
                follow_redirects=False)
     assert _flash(r) == ("snoozed for an hour", True)
     page = c.get("/").text
-    assert ">BLOCKED<" not in page and "(1 snoozed)" in page
+    assert ">BLOCKED<" not in page and "1 snoozed" in page
     # since you were last here: the page's beacon notes the visit; a later one lists
     # what happened in between
     assert c.post("/attention/visit").status_code == 204
@@ -115,7 +115,7 @@ def test_the_desk(fake, monkeypatch):
     json.dump({"last": now - 7200, "since": None}, open(p, "w"))
     executor.mark(pkt, "autonomy", autonomy="manual", by="me@h")
     page = c.get("/").text
-    assert "Since you were last here" in page and "set autonomy to manual" in page
+    assert "Recent activity" in page and "set autonomy to manual" in page
 
 
 def _ov():
@@ -132,7 +132,7 @@ def test_board_filter(fake):
     registry.move("b", "other")
     c = _client()
     page = c.get("/?board=other").text
-    assert 'class="on" href="/?board=other"' in page
+    assert "Showing board <strong>other</strong>" in page
     assert ">b</strong>" in page and ">a</strong>" not in page
     page = c.get("/?board=nope").text                       # unknown: every board
     assert ">a</strong>" in page and ">b</strong>" in page

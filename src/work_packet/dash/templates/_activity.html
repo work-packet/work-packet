@@ -1,0 +1,23 @@
+{#- One event of the Activity feed (docs/dash-redesign-plan.md step 6): when, which
+    project, who, what. ``ev``: from ``data.activity_feed``. -#}
+{% macro row(ev, show_project=True, show_board=False) -%}
+<li class="ev k-{{ ev.kind }}"><span class="t muted" title="{{ ev.t|epoch }}">{{ ev.t|clock }}</span>
+  {% if show_project %}<a class="p" href="/p/{{ ev.project|urlencode }}"><strong>{{ ev.project }}</strong></a>{% endif %}
+  {% if show_board %}<a class="bd" href="/b/{{ ev.board|urlencode }}">{{ ev.board }}</a>{% endif %}
+  <span class="who">{{ ev.actor }}</span>
+  <span class="txt" title="{{ ev.text }}">{% if ev.step %}<a href="/p/{{ ev.project|urlencode }}/{{ ev.wpid }}#steps">{{ ev.text }}</a>{% else %}{{ ev.text }}{% endif %}</span></li>
+{%- endmacro %}
+
+{% macro style() -%}
+ul.feed { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+ul.feed li.ev { display: flex; gap: 8px; align-items: baseline; padding: 4px 10px; border-bottom: 1px solid var(--line); font-size: 13px; min-width: 0; }
+ul.feed li:last-child { border-bottom: 0; }
+ul.feed .t { flex: 0 0 3.2em; font-variant-numeric: tabular-nums; }
+ul.feed .p { flex: 0 0 auto; } ul.feed .who { flex: 0 0 auto; color: var(--muted); }
+ul.feed .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ul.feed .txt a { color: inherit; }
+ul.feed li.k-failure .txt { color: var(--FAILED); } ul.feed li.k-waiting .txt { color: var(--NEEDS_INPUT); }
+ul.feed li.sincediv { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--NEEDS_INPUT);
+  padding: 2px 10px; border-bottom: 1px solid var(--NEEDS_INPUT); }
+.bd { font-size: 11px; border: 1px solid var(--line); border-radius: 9px; padding: 0 6px; color: var(--muted); }
+{%- endmacro %}

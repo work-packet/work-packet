@@ -8,6 +8,7 @@ their jobs, survive restarts (docs/scheduler.md §7, plan Q1.14).
 import logging
 import os
 import time
+from datetime import timedelta
 
 from .. import clock, credentials, frontmatter, registry, schema, scheduler
 from ..packet import Packet
@@ -21,9 +22,13 @@ log = logging.getLogger("wpk.sched")
 KILL_AFTER_S = 30          # SIGTERM, then SIGKILL this much later
 FALLBACK_S = 30            # fill at least this often while jobs run
 IDE_POLL_S = 5.0           # how often to look at IDE jobs when no step job is out
+IDE_RUN_LIMIT = "24h"      # [sched.ide] run_limit: a backstop; a tab that stops beating ends it sooner
 STATS_S = 60               # log the loop's pass counts this often (info; WPK_DEBUG_LOOP)
 BACKOFF_S = (30, 600)      # a failing submit: 30 s, doubling to 10 min
 LOW_CPU = 0.2              # a multi-core job that used less than this share of its cores
+STUCK_CODES = (4, 126, 127)  # wpk step's usage error; the shell's "cannot run" / "not found"
+STUCK_S = 30               # a job that ended so: retry in 30 s, then 60 s ...
+STUCK_LIMIT = 3            # ... and the third in a row makes the packet FAILED
 
 
 def _ts(dt):
@@ -240,10 +245,14 @@ class Dispatcher:
                       submitted=r.submitted, started=started, end=_ts(now), wall_s=wall,
                       cpu_s=st.cpu_s, low_cpu=low or None, cancelled=r.cancel_why,
                       lost=st.reason if lost else None, how=st.reason if not lost else None)
-        jobs.remove(r.id, self.h)
         if r.kind == "ide":                 # closed, idle or out of time: asked for again
-            from . import ide                # when someone opens it
-            ide.withdraw(r.wpid, self.h)
+            from . import ide                # when someone opens it, not by a tab reconnecting.
+            ide.withdraw(r.wpid, self.h)     # Marked before the job goes: whoever sees no job
+            ide.mark_stopped(r.wpid, r.cancel_why or "its job ended (%s)" % (   # sees it stopped
+                st.reason or "exit %s" % st.code), self.h, replace=False)
+        jobs.remove(r.id, self.h)
+        if r.kind == "ide":
+            from . import ide
             _launch_ended(self.h, r.wpid, r.ref)
             try:
                 os.unlink(ide.endpoint_path(r.wpid, self.h))
@@ -263,11 +272,42 @@ class Dispatcher:
         ran = scheduler.Ran(scheduler.Due(r.submitted or "", r.project, r.wpid, r.path, ""),
                             st.code if st.code is not None else -1, msg)
         self.last = (self.last + [ran])[-20:]
+        self._stuck(r, st.code, msg, lost)
         try:
             self.report(ran)
         except Exception:                # noqa: BLE001: a report never stops the pool
             log.exception("report failed")
         return ran
+
+    def _stuck(self, r, code, msg, lost):
+        """A step job that ended before ``wpk step`` could run the step leaves
+        the packet RUNNABLE; without this it is submitted again at once, for
+        ever. Hold it back STUCK_S, doubling; at STUCK_LIMIT in a row, make it
+        FAILED with the job's last line, so it is the user's to look at."""
+        if lost or r.cancel or code not in STUCK_CODES:
+            jobs.clear_retry(r.wpid, self.h)
+            return
+        m = jobs.retry(r.wpid, self.h)
+        n = (m["n"] if m else 0) + 1
+        now = self.now()
+        if n < STUCK_LIMIT:
+            wait = STUCK_S * 2 ** (n - 1)
+            jobs.mark_retry(r.wpid, n, code, msg, _ts(now + timedelta(seconds=wait)), self.h)
+            log.warning("%s %s: step job exited %s before the step started (%s); "
+                        "retrying in %ds", r.project, r.wpid[:8], code, msg, wait)
+            return
+        from .. import executor
+        why = "wpk step exited %s %d times in a row before the step started: %s" % (
+            code, n, msg)
+        got = executor.fail_stuck(Packet(r.path), why, by=events.SYSTEM)
+        if got.code == executor.OK:
+            jobs.clear_retry(r.wpid, self.h)
+        else:                           # wpkd cannot reach it either: keep trying, slowly
+            jobs.mark_retry(r.wpid, n, code, msg,
+                            _ts(now + timedelta(seconds=BACKOFF_S[1])), self.h)
+        events.append("stuck", h=self.h, project=r.project, wpid=r.wpid, step=r.step,
+                      code=code, n=n, why=msg, failed=got.code == executor.OK or None)
+        log.warning("%s %s: %s (%s)", r.project, r.wpid[:8], why, got.msg)
 
     def _free_lease(self, r):
         """A step's job has ended, but its lease names another host, where the
@@ -305,6 +345,7 @@ class Dispatcher:
                         backfill_for_s=schema.parse_duration(cfg["backfill_for"]),
                         spare=sconfig.size(cfg, cfg["spare_size"]))
         self._extend(ctx, recs)
+        ctx.retry = jobs.retries(self.h)
         res = ((cfg.get("ide") or {}).get("reserve") or "")
         ctx.reserve = sconfig.size(cfg, res) if res else None
         return items, ctx
@@ -387,11 +428,13 @@ class Dispatcher:
     def _ides(self, ctx, now):
         """Start the IDE jobs asked for (§8): first in line, never gated by the
         mode or the budget, never preempting; the reserve is theirs. A request
-        with no room yet holds back all agent work (``gates.ide_first``)."""
+        with no room yet holds back all agent work (``gates.ide_first``). On a
+        batch backend the pool's limits do not apply: the job is submitted at
+        once, and pends only if the batch system pends it."""
         from . import ide
         have = {r.wpid for r in jobs.all(self.h) if r.kind == "ide"}
         cfg = ctx.cfg
-        limit = (cfg.get("ide") or {}).get("run_limit")
+        limit = (cfg.get("ide") or {}).get("run_limit") or IDE_RUN_LIMIT
         out = []
         for rq in ide.requests(self.h):
             if rq["key"] in have:
@@ -400,7 +443,8 @@ class Dispatcher:
             if limit:
                 import dataclasses
                 z = dataclasses.replace(z, time_s=schema.parse_duration(limit))
-            if gates._free_after(ctx, z.cpus, z.mem_mb) is not None:
+            pooled = self.backend.name == "local"
+            if pooled and gates._free_after(ctx, z.cpus, z.mem_mb) is not None:
                 ctx.ide_waiting.append(rq)
                 continue
             rec = jobs.JobRecord(id=jobs.new_id(), backend=self.backend.name, kind="ide",
@@ -424,7 +468,10 @@ class Dispatcher:
             jobs.save(rec, self.h)
             _launch(self.h, rq["key"], rq.get("launch"), job_ref=rec.ref, job_id=rec.id,
                     batch=self.backend.name)
-            ctx.usage.add("ide", z.cpus, z.mem_mb, z.name, "ide")
+            if pooled:
+                ctx.usage.add("ide", z.cpus, z.mem_mb, z.name, "ide")
+            else:
+                ctx.usage.by_kind["ide"] = ctx.usage.by_kind.get("ide", 0) + 1
             events.append("submitted", h=self.h, job=rec.id, ref=rec.ref, kind="ide",
                           key=rq["key"], size=z.name, by=rec.by)
             out.append(rec)
@@ -592,6 +639,13 @@ class Dispatcher:
             wait = min(wait, max(poll, IDE_POLL_S))
         if self.backoff_until is not None:
             wait = min(wait, max(0.5, self.backoff_until - self.now().timestamp()))
+        for m in jobs.retries(self.h).values():
+            try:
+                left = (schema.parse_timestamp(m["until"]) - self.now()).total_seconds()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if left > 0:
+                wait = min(wait, left + 0.5)
         return wait
 
     _next_wake = None

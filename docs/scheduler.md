@@ -258,7 +258,7 @@ cores (half a server) and 32 GB. A **size** is a named job shape in
 ```toml
 [sched.sizes.look]
 cpus = 1
-mem  = "4G"
+mem  = "6G"
 
 [sched.sizes.sim]
 cpus = 8
@@ -424,6 +424,7 @@ that fails is the reason shown for the packet (§6.3).
 | Project `sched = "hold"` | Project page, `wpk sched hold <project>` | Nothing in the project starts; packets keep their state and owner |
 | Packet not due | Its state (`PAUSED`, `HELD`, `SLEEPING` before `wake_at`, …) | — |
 | Live lease or pending job | A step already running | — |
+| Retry wait | Its last step job ended before `wpk step` could run the step (exit 4, 126 or 127: a usage error, wpk missing on the node) | Waits 30 s, then 60 s; the third such end in a row makes it `FAILED` with the job's last line (a `stuck` event); resume once it is fixed |
 | Project caps (§4.5) | `project.toml` | Moves to `HELD`/`limit` |
 | Budget gate for its class (§4.3) | `[sched.budget]` | Waits; shown with when it will clear |
 | No room for its size (or the spare-room or backfill rule) | `[sched] cores`/`mem`/`jobs`, project `max_cores` | Waits |
@@ -538,8 +539,11 @@ in a slot, like the agent:
   --port 0` and `--connection-token-file` (0600, made by wpkd), as a job
   of the size you pick in the Open menu (`look` by default, `sim` to build
   and simulate in its terminals), with `[sched.ide] run_limit` (default
-  8 h). On slurm it runs under `node_env` and the size's `env`, like a step, so
-  tools in its terminals find the same PATH and settings. The job writes
+  24 h). On slurm and LSF it runs under `node_env` and the size's `env`, like a
+  step, so tools in its terminals find the same PATH and settings. Its
+  interpreter is `python3` from that PATH, not the dash's own (a path the node
+  may not have), so `node_env` must put wpk's venv first; `wpk sched doctor`
+  checks it. The job writes
   `host:port` to `$WPK_HOME/ide/servers/<key>/endpoint` when it listens.
 - **The proxy** (`dash/ide.py`) gains a TCP transport: same paths, same
   Guard, plus the connection token on the upstream request. A unix socket
@@ -550,6 +554,11 @@ in a slot, like the agent:
   (next free in ~N min)" and the request holds first place in line;
   `[sched.ide] reserve` (default none) keeps room for one IDE of that
   size that agents never use. An IDE never preempts a running step.
+  *On a batch backend* (slurm, LSF) none of this applies: the pool's
+  limits are for agent steps, and the batch system already places each
+  job by its size (a `look` gets one CPU). An IDE request is submitted at
+  once and pends only if the batch system pends it; an IDE job counts
+  toward no pool limit (`wpk sched` still lists it).
 - **Budget.** An IDE uses no model tokens of ours, so no budget gate.
 - **Release.** `[ide] idle_minutes` with no open WebSocket ends the job
   and frees the slot, as the lifecycle already does for local servers.
@@ -570,6 +579,21 @@ stopped by Halt or Stop now (people are working in them), only by idling
 out, `run_limit` or the farm; when one ends its request is withdrawn, so
 it starts again only when someone opens it. A board restart re-attaches
 through the job record and the endpoint file.
+
+**Idle** (docs/ide-idle-plan.md). An IDE in a slot is in use while one of
+its tabs is open (`ide_idle.js` beats every 30 s, in front or not; a closed
+tab, a computer asleep or off the network stops beating), its terminals work
+(`ide_job` sums the CPU of the server's processes that have a tty, and of
+agents under it, every 30 s, into `ide/servers/<key>/work`), or a forwarded
+page is used. Input does not matter. It stops after `[sched.ide] closed`
+(default `10m`) with no tab beating and no work. A tab whose page has no
+beat counts as in use while connected. `[sched.ide] run_limit` (default
+`24h`) is the job's time limit, a backstop.
+Whenever an IDE job ends (idle, Stop, `scancel`, `run_limit`),
+`ide/servers/<key>/stopped.json` says why, and only a person starts it
+again: a link or reload they made (`Sec-Fetch-User`), the **Start it again**
+button, or Restart. A reconnecting tab gets the "VS Code was stopped" page.
+The pool page has a **Stop** button on each IDE job (`cancel` permission).
 
 ### 8.1 `[sched.ide] transport`: a secured hop between hosts
 
@@ -687,7 +711,7 @@ default_step = 0.005         # same unit as amount
 
 [sched.sizes.look]
 cpus = 1
-mem  = "4G"
+mem  = "6G"
 
 [sched.sizes.sim]
 cpus = 8
@@ -707,7 +731,7 @@ bin     = ""                 # a directory bsub/bjobs/bkill are run from
 
 [sched.ide]
 reserve   = "look"           # room agents never use; "" for none
-run_limit = "8h"
+run_limit = "24h"
 transport = "tcp-token"      # tcp-token | mtls (§8.1: the secured hop between hosts)
 
 [server]

@@ -126,10 +126,10 @@ def test_overview_lists_stalled_requests_and_stuck_sleepers(tmp_path, fake, monk
          children_seen={kid.wpid: "RUNNABLE"})
     client = TestClient(create_app())
     page = client.get("/").text
-    assert "REQUEST" in page and "request <code>lib</code>" in page
+    assert "REQUEST" in page and "request lib to " in page
     assert "nobody is working on it" in page
     assert 'action="/p/worker/%s/act"' % worker.wpid in page
-    assert "ASLEEP" in page and "<code>%s</code> is COMPLETED" % kid.wpid[:8] in page
+    assert "ASLEEP" in page and "%s is COMPLETED" % kid.wpid[:8] in page
     r = client.post("/p/worker/%s/act" % worker.wpid,
                     data={"action": "handoff", "back": "overview"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/?")

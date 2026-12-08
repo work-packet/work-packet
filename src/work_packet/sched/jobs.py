@@ -55,6 +55,10 @@ def lost_dir(h=None):
     return os.path.join(sched_dir(h), "lost")
 
 
+def retry_dir(h=None):
+    return os.path.join(sched_dir(h), "retry")
+
+
 def new_id():
     return uuid.uuid4().hex[:12]
 
@@ -131,5 +135,48 @@ def lost(wpid, h=None):
 def clear_lost(wpid, h=None):
     try:
         os.unlink(os.path.join(lost_dir(h), wpid + ".json"))
+    except FileNotFoundError:
+        pass
+
+
+# --- retry markers -----------------------------------------------------------------
+# A step job that ended before ``wpk step`` could run the step (a usage error, wpk
+# missing on the node) leaves the packet RUNNABLE; the marker holds it back until
+# ``until`` (the ``retry`` gate) and counts how many such ends came in a row.
+
+def mark_retry(wpid, n, code, msg, until, h=None):
+    os.makedirs(retry_dir(h), exist_ok=True)
+    fsutil.atomic_write(os.path.join(retry_dir(h), wpid + ".json"), json.dumps(
+        {"wpid": wpid, "n": n, "code": code, "msg": msg, "until": until}) + "\n")
+
+
+def retry(wpid, h=None):
+    """The packet's retry marker, or None."""
+    try:
+        with open(os.path.join(retry_dir(h), wpid + ".json"), encoding="utf-8") as fp:
+            d = json.load(fp)
+        return d if isinstance(d, dict) and d.get("n") else None
+    except (OSError, ValueError):
+        return None
+
+
+def retries(h=None):
+    """Every retry marker, by WPID."""
+    try:
+        names = os.listdir(retry_dir(h))
+    except OSError:
+        return {}
+    out = {}
+    for n in names:
+        if n.endswith(".json"):
+            d = retry(n[:-5], h)
+            if d is not None:
+                out[n[:-5]] = d
+    return out
+
+
+def clear_retry(wpid, h=None):
+    try:
+        os.unlink(os.path.join(retry_dir(h), wpid + ".json"))
     except FileNotFoundError:
         pass

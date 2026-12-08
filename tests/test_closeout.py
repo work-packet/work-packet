@@ -335,7 +335,8 @@ def test_done_cards_get_chips_and_close_clean(fake, tmp_path):
     c = _web()
     page = c.get("/b/main").text
     assert "Close clean (1)" in page and 'cl-chip uncommitted' in page
-    ov = c.get("/").text
+    assert "READY TO CLOSE" not in c.get("/").text      # housekeeping: on Tidy, off Home
+    ov = c.get("/tidy").text
     assert "READY TO CLOSE" in ov and "NOT SAVED" in ov and "done, but: uncommitted" in ov
     r = c.post("/b/main/close-clean", data={"pick": ["clean"]}, follow_redirects=False)
     assert _msg(r) == ("closed clean", True)

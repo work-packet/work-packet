@@ -1,19 +1,19 @@
-{#- The side tab of the Overview and the boards (docs/boards.md). Inbox, Outbox and
-    Connections are placeholders for the collaborative model (product.md §11). -#}
+{#- The side tab of the Overview and the boards (docs/boards.md). Placeholders for
+    the collaborative model (Inbox, Outbox, Connections) stay hidden until they hold something. -#}
 {% macro tab(side, here, page=None) -%}
 <nav class="side" aria-label="Boards" data-csrf="{{ csrf or '' }}">
-  <a class="item{{ ' on' if not here and not page }}" href="/">Overview<span class="n">{{ side|sum(attribute="n") }}</span></a>
+  <a class="item{{ ' on' if not here and not page }}" href="/">Home<span class="n">{{ side|sum(attribute="n") }}</span></a>
+  <a class="item{{ ' on' if page == 'activity' }}" href="/activity" title="What happened, newest first, on every board">Activity</a>
   <a class="item{{ ' on' if page == 'packets' }}" href="/packets" title="Every packet on every board, to sort and search">All packets</a>
   <a class="item{{ ' on' if page == 'closed' }}" href="/closed" title="Packets taken off the boards: their history, Reopen, Delete folder">Closed</a>
   <a class="item{{ ' on' if page == 'backlog' }}" href="/backlog" title="Your projects by your priority, what you captured, what has gone untouched">Backlog</a>
   <a class="item{{ ' on' if page == 'brief' }}" href="/brief" title="Today's focus brief, and the days before">Brief</a>
+  <a class="item{{ ' on' if page == 'tidy' }}" href="/tidy" title="Housekeeping: stale parked work, done work to close, quiet sessions">Tidy</a>
   <a class="item{{ ' on' if page == 'stats' }}" href="/stats" title="Token use and cost over 1, 7 or 30 days">Statistics</a>
   <a class="item{{ ' on' if page == 'runs' }}" href="/runs" title="DFM runs started under this board: what each is doing, has done and plans to do">DFM runs</a>
   <a class="item{{ ' on' if page == 'sched' }}" href="/sched" title="The pool: what runs, what waits and why, the budget, and Halt">Scheduler</a>
   <a class="item{{ ' on' if page == 'settings' }}" href="/settings" title="Your board's settings: the daily brief, limits, pushes, Claude Code hooks">Settings</a>
   <a class="item{{ ' on' if page == 'console' }}" href="/console" title="The console's conversations: what was asked, answered and run">Console</a>
-  <span class="item later" title="Not built yet: what others send you">Inbox</span>
-  <span class="item later" title="Not built yet: what you send others">Outbox</span>
   <details class="group" id="side-new">
     <summary><span>Boards</span><span class="plus" title="New board" aria-label="New board">+</span></summary>
     <form class="act newb" method="post" action="/boards">
@@ -27,6 +27,5 @@
   <a class="item sub{{ ' on' if here and here.name == b.name }}" href="/b/{{ b.name|urlencode }}" data-board="{{ b.name }}" title="{{ b.title or b.name }}{{ ': drop a card here to move it' if side|length > 1 }}">
     <span class="bn">{{ b.name }}</span>{% if b.needs %}<span class="needs" title="needs you">{{ b.needs }}</span>{% endif %}<span class="n">{{ b.n }}</span></a>
   {% endfor %}
-  <span class="item later" title="Not built yet: teammates' and hubs' boards">Connections</span>
 </nav>
 {%- endmacro %}

@@ -82,9 +82,9 @@ def client(home):
 
 def test_dash_side_tab_and_board_pages(home, client):
     r = client.get("/")
-    assert r.status_code == 200 and 'class="side"' in r.text and ">Inbox<" in r.text
+    assert r.status_code == 200 and 'class="side"' in r.text and ">Tidy<" in r.text
     assert 'data-project="alpha"' not in r.text and "Delete board" not in r.text
-    assert 'href="/b/main"><strong>main<' in r.text      # the Overview has a row per board
+    assert 'href="/b/main"><strong>main<' in client.get("/stats").text   # a row per board
     r = client.post("/boards", data={"name": "rtl", "back": "/"}, follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"].startswith("/b/rtl?") \
         and "ok=1" in r.headers["location"]
@@ -98,7 +98,7 @@ def test_dash_side_tab_and_board_pages(home, client):
     page = client.get("/b/rtl").text
     assert 'data-project="alpha"' in page and 'data-project="beta"' not in page
     assert "Delete board" in page and "Tokens, last 7 days" not in page
-    over = client.get("/").text
+    over = client.get("/stats").text
     assert 'href="/b/rtl"><strong>rtl<' in over
     assert 'value="rtl" selected' in client.get("/p/alpha/settings").text
     assert client.get("/b/nope").status_code == 404

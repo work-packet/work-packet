@@ -17,6 +17,14 @@
 {%- endmacro %}
 
 {#- The scribe's switch (docs/session-checkpoint.md §4.2): one for the board. -#}
+{#- Live sessions shown; ended ones behind "Show N ended" (docs/dash-redesign-plan.md step 5). -#}
+{% macro folded(rows, where=False) -%}
+{% set live = rows|rejectattr("process", "equalto", "ended")|list %}
+{% set ended = rows|selectattr("process", "equalto", "ended")|list %}
+{% if live %}{{ table(live, where) }}{% else %}<p class="muted">No session is open.</p>{% endif %}
+{% if ended %}<details class="ended"><summary class="muted">Show {{ ended|length }} ended</summary>{{ table(ended, where) }}</details>{% endif %}
+{%- endmacro %}
+
 {% macro scribe_switch(scribe_on, back, csrf) -%}
 <form class="act row" method="post" action="/sessions/scribe" style="margin:6px 0 12px;font-size:12.5px">
   <input type="hidden" name="csrf" value="{{ csrf or '' }}">

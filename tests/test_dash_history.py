@@ -75,7 +75,7 @@ def test_pages_are_the_same_from_history(tmp_path, fake, client_for):
 
     # The board and the overview list it as before.
     c = client_for()
-    assert "demo" in c.get("/").text
+    assert "demo" in c.get("/packets").text
 
 
 def test_archived_project_is_read_only(tmp_path, fake, client_for):

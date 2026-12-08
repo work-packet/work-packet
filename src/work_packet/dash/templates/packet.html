@@ -13,6 +13,15 @@
 {% block crumbs %}/ <a href="/p/{{ e.name|urlencode }}">{{ e.name }}</a> / <code>{{ p.short }}</code>{% endblock %}
 {% block main %}
 {% if p.outline %}{{ olm.style() }}{% endif %}
+<style>
+.phead { position: sticky; top: 0; z-index: 4; background: var(--bg); padding: 6px 0 4px; margin: -6px 0 10px; border-bottom: 1px solid var(--line); }
+.phead h1 { margin: 0 0 2px; } .phead .nowline { font-size: 15px; margin: 0; }
+.statusbox { margin-bottom: 12px; } .statusbox summary { cursor: pointer; }
+.statusbox dl.kv { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr) max-content minmax(0, 1fr); font-size: 13px; margin-top: 6px; }
+.statusbox dd { overflow-wrap: anywhere; }
+@media (max-width: 900px) { .statusbox dl.kv { grid-template-columns: max-content minmax(0, 1fr); } }
+</style>
+<div class="phead">
 <h1><code>{{ p.wpid }}</code>
   {% if p.running %}<span class="state running pulse">RUNNING</span>{% endif %}
   {% if p.meta.state == "NEEDS_INPUT" and p.questions and not p.running %}<a class="state NEEDS_INPUT" href="#answer" title="Answer its questions">NEEDS_INPUT</a>
@@ -44,6 +53,7 @@
   {% if not e.closed %}<a class="mini" href="/p/{{ e.name|urlencode }}/close" title="Off the board, into history; check what is outstanding first">Close…</a>{% endif %}
   {% endif %}
 </div>
+</div>
 {% set sbase = "/p/" ~ (e.name|urlencode) ~ "/" ~ p.wpid ~ "/studio" %}
 {% if autoopen %}{{ aom.form(e, p.wpid, autoopen) }}{% endif %}
 {% if p.taken_by %}
@@ -70,6 +80,15 @@
 {% endfor %}
 {% set st = p.meta.state %}
 {{ rpm.panel(e, p) }}
+<details class="panel statusbox" id="status" open><summary><strong>Status</strong></summary>
+    <dl class="kv">
+      {% for k, v in p.fields %}
+      <dt>{{ k }}</dt><dd>{% if k == "parent" and v %}<a href="/p/{{ e.name|urlencode }}/{{ v }}"><code>{{ v }}</code></a>{% elif v is none %}<span class="muted">-</span>{% elif k == "children" %}{{ v|length }}{% else %}{{ v }}{% endif %}</dd>
+      {% endfor %}
+      {% if p.next %}<dt>next</dt><dd>{{ p.next }}</dd>{% endif %}
+      <dt>directory</dt><dd><code>{{ p.path }}</code></dd>
+    </dl>
+</details>
 {% if p.wpid == e.root and not p.running and st in ("COMPLETED", "NEEDS_INPUT", "PAUSED", "FAILED") %}
 <div class="panel row" style="margin:0 0 12px">
   {% if p.meta.reason == "setup" %}<a href="/p/{{ e.name|urlencode }}/compose"><strong>Hand to runner…</strong></a><span class="muted">: write what it should do (inputs, settings and a shell are there too), then hand it off. Or work on it yourself: open it in VS Code below.</span>
@@ -138,7 +157,7 @@
 {% endfor %}
 {% if vsc and (vsc[0] or vsc[1]) %}
 <h2 id="vscode-sessions">VS Code sessions</h2>
-{% if vsc[0] %}{{ vsm.table(vsc[0]) }}{% endif %}
+{% if vsc[0] %}{{ vsm.folded(vsc[0]) }}{% endif %}
 {% if vsc[1] %}<p class="muted" style="margin:8px 0 4px">Shared editor (packet not determined): another packet opened the same folder.</p>
 {{ vsm.table(vsc[1]) }}{% endif %}
 {{ vsm.scribe_switch(scribe_on, "/p/" ~ (e.name|urlencode) ~ "/" ~ p.wpid ~ "#vscode-sessions", csrf) }}
@@ -148,9 +167,10 @@
   <input type="hidden" name="csrf" value="{{ csrf or '' }}">
   <span><strong>Draft checkpoint</strong> <span class="muted">the scribe wrote the status from the end of a session (step {{ p.draft.step }}). Accept it as yours (its next action becomes what the runner starts from), or edit it below.</span></span>
   <button class="go primary" name="action" value="accept-draft">Accept</button>
+  <a class="mini" href="#checkpoint" onclick="document.getElementById('checkpoint').open=true">Review and edit</a>
 </form>
 {% endif %}
-<details class="panel" id="checkpoint" style="margin-bottom:12px"{% if p.draft and not p.running %} open{% endif %}>
+<details class="panel" id="checkpoint" style="margin-bottom:12px">
   <summary><strong>Checkpoint</strong> <span class="muted">{% if p.running %}a step is running: this becomes a note it sees, and the status stays as it is{% else %}where it stands after work by hand; the board's card shows it{% endif %}</span></summary>
   <form class="act" method="post" action="/p/{{ e.name|urlencode }}/{{ p.wpid }}/act">
     <input type="hidden" name="csrf" value="{{ csrf or '' }}">
@@ -169,14 +189,6 @@
 <p>{% if not p.running %}<a href="/p/{{ e.name|urlencode }}/{{ p.wpid }}/live">Live view</a>: the last step's activity and the steps done. {% endif %}{% if not p.outline %}<a href="/p/{{ e.name|urlencode }}/{{ p.wpid }}/plan">Plan</a>: the outline as a tree, and how it changed step by step.{% endif %}</p>
 <div class="grid2">
   <section>
-    <h2>Status</h2>
-    <dl class="kv panel">
-      {% for k, v in p.fields %}
-      <dt>{{ k }}</dt><dd>{% if k == "parent" and v %}<a href="/p/{{ e.name|urlencode }}/{{ v }}"><code>{{ v }}</code></a>{% elif v is none %}<span class="muted">-</span>{% elif k == "children" %}{{ v|length }}{% else %}{{ v }}{% endif %}</dd>
-      {% endfor %}
-      {% if p.next %}<dt>next</dt><dd>{{ p.next }}</dd>{% endif %}
-      <dt>directory</dt><dd><code>{{ p.path }}</code></dd>
-    </dl>
     {% if p.summary and not p.report %}<h2>Last summary</h2>{% if p.summary_html is not none %}<div class="md">{{ p.summary_html|safe }}</div>{% else %}<pre>{{ p.summary }}</pre>{% endif %}{% endif %}
     <h2>Next instruction (<code>memento.md</code>)</h2>
     <pre>{{ p.memento }}</pre>
@@ -184,12 +196,14 @@
   <section>
     <h2>State files</h2>
     {% if not p.files %}<p class="muted"><code>state/</code> is empty.</p>{% endif %}
+    {% if p.files|length > 5 %}<details id="statefiles"><summary class="muted">{{ p.files|length }} files in <code>state/</code></summary>{% endif %}
     {% for f in p.files %}
     <details id="file-{{ loop.index }}" {{ "open" if loop.length <= 5 and f.text is not none and f.size < 2000 }}>
       <summary><code>state/{{ f.rel }}</code> <span class="muted">{{ f.size }} bytes</span></summary>
       {% if f.text is not none %}<pre>{{ f.text }}</pre>{% else %}<p class="muted">Binary or too large to show.</p>{% endif %}
     </details>
     {% endfor %}
+    {% if p.files|length > 5 %}</details>{% endif %}
     {% if convs %}
     <h2 id="conversations">Console</h2>
     {{ cv.table(convs, False) }}
@@ -214,7 +228,7 @@
   {{ tkm.chart(tk.chart, "Context read per step (failed attempts marked red)") }}
   {{ tkm.chart(tk.chart_out, "Output per step") }}
 </div>
-{% if tk.by_item %}<h3>By plan item</h3>{{ tkm.table(tk.by_item, "Item") }}{% endif %}
+{% if tk.by_item %}{% set many = tk.by_item|length > 15 %}<h3>By plan item</h3>{% if many %}<details><summary class="muted">{{ tk.by_item|length }} items</summary>{% endif %}{{ tkm.table(tk.by_item, "Item") }}{% if many %}</details>{% endif %}{% endif %}
 {% if tk.tools %}<h3 id="context">Where the context went</h3>{{ tkm.tools(tk.tools) }}{% endif %}
 {% endif %}
 
@@ -230,10 +244,9 @@
 {% endif %}
 <h2 id="steps">Steps</h2>
 {% if p.steps %}
-<div class="wrap"><table>
-  <tr><th>Step</th><th>Outcome</th><th>Started</th><th class="num">Time</th><th class="num">Cost</th><th class="num">Context</th><th class="num">Output</th>{% if p.steps|selectattr("item")|list %}<th>Item</th>{% endif %}<th>Summary</th></tr>
-  {% set items = p.steps|selectattr("item")|list %}
-  {% for s in p.steps %}
+{% set items = p.steps|selectattr("item")|list %}
+{#- The newest 25; the rest fold (docs/dash-redesign-plan.md step 5). -#}
+{% macro steprow(s) %}
   <tr>
     <td><a href="/p/{{ e.name|urlencode }}/{{ p.wpid }}/{{ s.dir }}">{{ s.n }}{% if s.outcome == "failed" %} attempt {{ s.attempt }}{% endif %}</a></td>
     <td><span class="state {{ s.outcome }}{{ ' pulse' if s.outcome == 'running' }}">{{ s.outcome }}</span>{% if s.worker and s.worker != "agent" %} <span class="badge" title="{{ s.worker|worker_title }}">{{ s.worker }}</span>{% endif %}</td>
@@ -245,8 +258,16 @@
     {% if items %}<td>{{ s.item or "" }}</td>{% endif %}
     <td>{% if s.why %}<span class="err">{{ s.why }}</span>{% else %}{{ s.summary }}{% endif %}</td>
   </tr>
-  {% endfor %}
+{% endmacro %}
+<div class="wrap"><table>
+  <tr><th>Step</th><th>Outcome</th><th>Started</th><th class="num">Time</th><th class="num">Cost</th><th class="num">Context</th><th class="num">Output</th>{% if p.steps|selectattr("item")|list %}<th>Item</th>{% endif %}<th>Summary</th></tr>
+  {% for s in p.steps[:25] %}{{ steprow(s) }}{% endfor %}
 </table></div>
+{% if p.steps|length > 25 %}<details id="older-steps"><summary class="muted">{{ p.steps|length - 25 }} older steps</summary>
+<div class="wrap"><table>
+  <tr><th>Step</th><th>Outcome</th><th>Started</th><th class="num">Time</th><th class="num">Cost</th><th class="num">Context</th><th class="num">Output</th>{% if p.steps|selectattr("item")|list %}<th>Item</th>{% endif %}<th>Summary</th></tr>
+  {% for s in p.steps[25:] %}{{ steprow(s) }}{% endfor %}
+</table></div></details>{% endif %}
 {% else %}
 <p class="muted">No steps yet.</p>
 {% endif %}

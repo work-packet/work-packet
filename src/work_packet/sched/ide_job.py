@@ -78,6 +78,81 @@ def collect(home, key, lid, server, every):
     threading.Thread(target=loop, name="wpk-ide-sessions", daemon=True).start()
 
 
+WORK_S = 30                 # how often the server's tree is sampled
+BUSY_FRAC = 0.05            # more CPU than this share of one core is work
+AGENTS = ("claude", "codex")
+
+
+def _stat(pid, proc="/proc"):
+    """``(ppid, tty_nr, comm, cpu ticks with reaped children)`` or None."""
+    try:
+        with open(os.path.join(proc, str(pid), "stat")) as fp:
+            s = fp.read()
+    except OSError:
+        return None
+    comm = s[s.find("(") + 1:s.rfind(")")]
+    f = s[s.rfind(")") + 2:].split()
+    try:
+        return int(f[1]), int(f[4]), comm, sum(int(x) for x in f[11:15])
+    except (IndexError, ValueError):
+        return None
+
+
+def tree_work(root, proc="/proc"):
+    """``{pid: cpu ticks}`` of the processes under ``root`` that are work: those
+    in a terminal (they have a tty: shells, builds, simulations) and agents
+    (claude, codex) with what they run. The server and its extensions' helpers
+    have no tty and are not counted (docs/ide-idle-plan.md)."""
+    st = {}
+    for n in os.listdir(proc):
+        if n.isdigit():
+            s = _stat(int(n), proc)
+            if s is not None:
+                st[int(n)] = s
+    kids = {}
+    for pid, s in st.items():
+        kids.setdefault(s[0], []).append(pid)
+    out, todo = {}, [(c, False) for c in kids.get(root, ())]
+    while todo:
+        pid, agent = todo.pop()
+        _, tty, comm, ticks = st[pid]
+        agent = agent or comm in AGENTS
+        if tty or agent:
+            out[pid] = ticks
+        todo.extend((c, agent) for c in kids.get(pid, ()))
+    return out
+
+
+def watch_work(d, server, every=WORK_S, proc="/proc"):
+    """Every ``every`` s, write ``<d>/work``: ``{t, busy_at, cpu_s, procs}``.
+    ``busy_at``: the last sample whose terminals and agents used more than
+    ``BUSY_FRAC`` of a core. A daemon thread; the board reads the file to
+    keep an IDE that works with no one at it (docs/ide-idle-plan.md)."""
+    import json
+    import threading
+    from .. import fsutil as fs
+    tck = os.sysconf("SC_CLK_TCK") if hasattr(os, "sysconf") else 100
+    path = os.path.join(d, "work")
+
+    def loop():
+        prev, busy_at = None, None
+        while server.poll() is None:
+            try:
+                cur = tree_work(server.pid, proc)
+                cpu = 0.0
+                if prev is not None:
+                    cpu = sum(max(0, v - prev.get(p, 0)) for p, v in cur.items()) / tck
+                    if cpu > BUSY_FRAC * every:
+                        busy_at = time.time()
+                prev = cur
+                fs.atomic_write(path, json.dumps({"t": time.time(), "busy_at": busy_at,
+                                                  "cpu_s": round(cpu, 2), "procs": len(cur)}) + "\n")
+            except Exception as e:          # noqa: BLE001  keep watching; say why on the job's log
+                print("wpk: work watch: %s" % e, file=sys.stderr, flush=True)
+            time.sleep(every)
+    threading.Thread(target=loop, name="wpk-ide-work", daemon=True).start()
+
+
 def local_dir(environ=None, mountinfo="/proc/self/mountinfo", prefix="wpk-ide-"):
     """A new 0700 directory on this node's local disk with a short path, for the
     server's socket and the relay's key (a socket on NFS does not cross hosts,
@@ -139,7 +214,7 @@ def run_tcp(d, rest, started):
             except InterruptedError:
                 continue
     finally:
-        _unlink(endpoint)
+        _unlink(endpoint, os.path.join(d, "work"))
         if p.poll() is None:
             _stop_group(p, signal.SIGKILL)
 
@@ -174,7 +249,7 @@ def run_mtls(d, rest, started):
         return server.returncode
     finally:
         _unlink(os.path.join(d, "endpoint"), os.path.join(d, "server.crt"), os.path.join(d, "fingerprint"),
-                os.path.join(d, "features"))
+                os.path.join(d, "features"), os.path.join(d, "work"))
         if relay is not None and relay.poll() is None:
             relay.terminate()
             try:
@@ -229,6 +304,7 @@ def main(argv):
                 pass
         if lid and "--collect" in opts:
             collect(home, key, lid, p, float(opts[opts.index("--collect") + 1]))
+        watch_work(d, p, float(os.environ.get("WPK_IDE_WORK_S") or WORK_S))
         return p
 
     if transport == "mtls":

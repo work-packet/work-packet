@@ -172,8 +172,8 @@ def test_a_removed_packet_keeps_its_cost(fake):
     assert sum(r["cost_usd"] or 0 for r in after["packets"]) == pytest.approx(runner)
     assert after["packets"][0]["label"] == "g"              # by its name, not its id
     page = _client().get("/").text
-    tile = page[page.index("Spend today"):][:400]
-    assert "$%.2f" % runner in tile or ("%.3f" % runner) in tile
+    strip = page[page.index('class="strip"'):][:2000]          # Home's status strip
+    assert "$%.2f" % runner in strip or ("%.3f" % runner) in strip
 
 
 def test_a_session_the_scribe_checkpointed_stays_yours(fake, tmp_path, monkeypatch):
