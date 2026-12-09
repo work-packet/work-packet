@@ -171,8 +171,10 @@ def _new_dir(proj, to, h=None):
     return d or os.path.join(os.path.dirname(layout.packet_folder(proj)), to)
 
 
-def send(pkt, rid, to=None, path=None, external=None, by=None, h=None):
-    """Send request ``rid`` of the requester ``pkt`` (§4). Returns the index entry."""
+def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=False):
+    """Send request ``rid`` of the requester ``pkt`` (§4). Returns the index entry.
+    ``force``: an existing project takes it even with uncommitted changes in its
+    work repos (they stay as they are for its next step)."""
     from . import actions, project
     by = by or executor._who()
     meta, body = load_brief(pkt.state_dir, rid)
@@ -205,9 +207,11 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None):
                 raise RequestError("project %s is %s: send the request when it stops, or "
                                    "name a new project with --to" % (to, st["state"]))
             out = actions.continue_(root, text, note="A request from %s (%s)." % (
-                pname, pkt.wpid[:8]), by=by)
+                pname, pkt.wpid[:8]), by=by, force=force)
             if out.code != executor.OK:
-                raise RequestError("project %s: %s" % (to, out.msg))
+                raise RequestError("project %s: %s%s" % (to, out.msg, "" if force or
+                                   "uncommitted" not in out.msg else
+                                   " (to send it anyway: --force, or the dash's box)"))
             created = False
         else:
             # The requester's board's packet directory (docs/agent-dispatch.md §3);

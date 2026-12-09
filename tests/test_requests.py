@@ -201,6 +201,19 @@ def test_send_to_an_existing_project_is_its_next_batch(req, tmp_path):
     assert requests.sync()[0][1].startswith("delivered")
 
 
+def test_uncommitted_changes_refuse_the_send_unless_forced(req, tmp_path, monkeypatch):
+    from work_packet import workspace
+    project.new("worker", "Old work.\n", path=str(tmp_path / "w"))
+    worker = Packet(registry.resolve("worker"))
+    _finish(worker)
+    monkeypatch.setattr(workspace, "dirty", lambda pkt: {"pssc": ["?? packages"]})
+    with pytest.raises(requests.RequestError, match="uncommitted.*--force"):
+        requests.send(req, "reg")
+    assert main(["request", "send", "asker", "reg", "--force"]) == 0
+    assert worker.load_status()[0]["state"] == "RUNNABLE"
+    assert requests.get(req.wpid, "reg")["state"] == "open"
+
+
 def test_external_and_done_by_hand(req):
     assert main(["request", "send", "asker", "reg", "--external", "an interactive session"]) == 0
     assert registry.get("worker") is None

@@ -13,12 +13,13 @@ from .project import ProjectError, allow, project_of, set_values
 DRAFTS = os.path.join(".setup", "next")    # <project>/.setup/next/<wpid>.{md,json}
 
 
-def answer(pkt, answers=None, note=None, take_recommendations=False, by=None):
+def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, force=False):
     """Answer a ``NEEDS_INPUT`` packet: grant what yes-answers grant, apply the
     settings the answers pick (``sets``), then hand it off.
 
     ``answers`` maps question ids to text. With ``take_recommendations``,
-    every unanswered question gets its ``recommend``.
+    every unanswered question gets its ``recommend``. ``force``: a request a yes
+    sends goes to its project even with uncommitted changes there.
     """
     by = by or executor._who()
     qs = questions.of_packet(pkt)
@@ -65,7 +66,7 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None):
     for rid in questions.requests(qs, got):
         from . import requests
         try:
-            e = requests.send(pkt, rid, by=by)
+            e = requests.send(pkt, rid, by=by, force=force)
         except requests.RequestError as ex:
             return executor.Outcome(executor.USAGE, "request %s: %s" % (rid, ex))
         done.append("sent request %s to %s" % (rid, requests._where(e)))

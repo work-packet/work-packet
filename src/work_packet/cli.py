@@ -1964,7 +1964,8 @@ def cmd_request(args) -> int:
         return _err(str(e))
     try:
         if args.op == "send":
-            e = requests.send(pkt, args.id, to=args.to, path=args.dir, external=args.external)
+            e = requests.send(pkt, args.id, to=args.to, path=args.dir, external=args.external,
+                              force=args.force)
             t = e["to"]
             if "external" in t:
                 print("Recorded request %s as taken outside wpk. When it is done: "
@@ -2013,7 +2014,8 @@ def cmd_answer(args) -> int:
     except OSError as ex:
         return _err(str(ex))
     return _outcome(actions.answer(pkt, answers, note=note,
-                                   take_recommendations=args.take_recommendations))
+                                   take_recommendations=args.take_recommendations,
+                                   force=args.force))
 
 
 def cmd_next(args) -> int:
@@ -3404,6 +3406,9 @@ def build_parser() -> argparse.ArgumentParser:
                     "requester's project)")
     rp.add_argument("--external", metavar="NOTE",
                     help="no packet: you take it elsewhere; finish with `wpk request done`")
+    rp.add_argument("--force", action="store_true",
+                    help="send to an existing project even with uncommitted changes in its "
+                    "work repos")
     rp.set_defaults(func=cmd_request)
     rp = rsub.add_parser("list", help="the requests, from the index")
     rp.add_argument("target", nargs="?", help="only this packet's (sent or received)")
@@ -3437,6 +3442,9 @@ def build_parser() -> argparse.ArgumentParser:
     g = p.add_mutually_exclusive_group()
     g.add_argument("-m", "--message", help="a note for the next step as well")
     g.add_argument("--note-file", help="the note, from a file (- for stdin)")
+    p.add_argument("--force", action="store_true",
+                   help="a request a yes sends goes to its project even with uncommitted "
+                   "changes there")
     p.set_defaults(func=cmd_answer)
 
     p = sub.add_parser("resolve", help="talk a packet's open questions through in a new "

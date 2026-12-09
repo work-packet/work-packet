@@ -17,6 +17,7 @@
   {% if not resolve_ok %}<p class="muted resolve" style="font-size:12.5px">Hard to follow? Talk it through in a new Claude session that reads the agent's notes for you and answers when you agree: <code>wpk resolve {{ wpid[:8] }}</code> in a terminal (a VS Code terminal in the packet folder works).</p>{% endif %}
   <label class="muted" for="{{ id }}-note">Note for the next step (optional)</label>
   <textarea id="{{ id }}-note" name="note"></textarea>
+  {% if qs|selectattr("request")|list %}<label class="muted" style="font-size:12.5px;display:block;margin-top:6px"><input type="checkbox" name="force" value="1"> Send the request even if its project has uncommitted changes (they stay for its next step)</label>{% endif %}
   <div class="row">
     <button class="go primary" name="action" value="answer">Send answers</button>
     <button class="go" name="action" value="recommend">Take the recommendations</button>

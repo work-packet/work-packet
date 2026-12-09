@@ -1315,7 +1315,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             answers.update({k[2:]: v[0] for k, v in f.items()      # "Other" beats a choice
                             if k.startswith("o.") and v[0].strip()})
             out = await run_in_threadpool(actions.answer, pkt, answers, note,
-                                          op == "recommend", by)
+                                          op == "recommend", by, one("force") == "1")
         elif op == "note":
             out = await run_in_threadpool(actions.note, pkt, note, by, one("wake") == "1")
         elif op == "checkpoint":        # where it stands (docs/session-checkpoint.md §3)
