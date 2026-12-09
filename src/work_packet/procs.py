@@ -57,15 +57,6 @@ def zombie(pid):
     return st is not None and st["state"] == "Z"
 
 
-def _tagged(pid, wpid, step):
-    env = _read(os.path.join(PROC, str(pid), "environ"), "rb")
-    if not env:
-        return False
-    env = env.split(b"\0")
-    return (("WPK_WPID=%s" % wpid).encode() in env
-            and ("WPK_STEP=%s" % step).encode() in env)
-
-
 def _unwrap(args):
     if len(args) == 3 and args[1] == "-c" and "shell-snapshots" in args[2]:
         m = WRAPPED.search(args[2])
@@ -93,6 +84,15 @@ def of_step(root_pid, wpid=None, step=None, now=None):
     ``pid``, ``ppid``, ``cmd``, ``state``, ``cpu_s``, ``rss`` (bytes) and
     ``age_s``.
     """
+    got = of_steps({0: (root_pid, wpid, step)}, now)
+    return None if got is None else got[0]
+
+
+def of_steps(specs, now=None):
+    """``of_step`` for many steps with one pass over ``/proc`` (the watch wall,
+    docs/watch-wall-plan.md): ``specs`` maps a key to ``(root_pid, wpid, step)``;
+    returns the same keys, each to what ``of_step`` returns, or None where there
+    is no ``/proc``."""
     if not os.path.isdir(PROC):
         return None
     tick = os.sysconf("SC_CLK_TCK")
@@ -100,7 +100,10 @@ def of_step(root_pid, wpid=None, step=None, now=None):
     boot = _boot_time()
     now = time.time() if now is None else now
     uid = os.getuid()
-    found = {}
+    roots = {r: k for k, (r, _, _) in specs.items() if r is not None}
+    tags = {("WPK_WPID=%s" % w).encode(): (("WPK_STEP=%s" % s).encode(), k)
+            for k, (_, w, s) in specs.items() if w and s is not None}
+    found = {k: {} for k in specs}
     for d in os.listdir(PROC):
         if not d.isdigit():
             continue
@@ -108,14 +111,25 @@ def of_step(root_pid, wpid=None, step=None, now=None):
         st = _stat(pid)
         if st is None:
             continue
-        if root_pid is None or not (pid == root_pid or st["sid"] == root_pid):
+        k = roots.get(pid, roots.get(st["sid"]))
+        if k is None and tags:
             try:
                 mine = os.stat(os.path.join(PROC, d)).st_uid == uid
             except OSError:
                 continue
-            if not (mine and wpid and step is not None and _tagged(pid, wpid, step)):
-                continue
-        found[pid] = st
+            env = _read(os.path.join(PROC, d, "environ"), "rb") if mine else None
+            if env:
+                env = env.split(b"\0")
+                for w, (s, key) in tags.items():
+                    if w in env and s in env:
+                        k = key
+                        break
+        if k is not None:
+            found[k][pid] = st
+    return {k: _tree(f, specs[k][0], tick, page, boot, now) for k, f in found.items()}
+
+
+def _tree(found, root_pid, tick, page, boot, now):
     kids = {}
     for st in found.values():
         kids.setdefault(st["ppid"] if st["ppid"] in found else None, []).append(st["pid"])

@@ -47,6 +47,7 @@ nav.ptabs a.on { color: var(--ink); border-color: var(--line); background: var(-
   {% if can_task or card.setup %}<a class="btn hi" href="{{ base }}/compose" title="Compose: instruction, inputs, settings, shell">{{ "Set it up" if card.setup else "New task" }}</a>
   {% elif not e.archived %}<a class="btn" href="{{ base }}/compose" title="Compose: instruction, inputs, settings, shell">Compose</a>{% endif %}
   {% if card.running %}<a class="btn hi" href="{{ base }}/{{ card.running.wpid }}/live">Live view</a>{% endif %}
+  <button type="button" class="btn" data-watch-name="{{ e.name }}">Watch</button>
   {% if not e.archived %}{{ pz.button(card, base, "btn", stop=True) }}{% endif %}
   {% if og and og.forge and card.root and not card.running and card.root.state in ("COMPLETED", "FAILED", "PAUSED", "NEEDS_INPUT") %}
   <form class="act" method="post" action="{{ base }}/pr" style="display:inline">

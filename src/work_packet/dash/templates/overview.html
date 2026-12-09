@@ -99,7 +99,7 @@
 </section>
 
 <section class="col watch" id="running" aria-label="Watch">
-  <div class="colhead"><h2>Watch <span class="n">{{ w.n }}</span></h2>
+  <div class="colhead"><h2>Watch <span class="n">{{ w.n }}</span></h2> <a class="mini" href="/watch" title="The watch wall: a tile per running or watched packet">wall</a>
     <span class="muted">{{ w.running|length }} running{% if w.you %} · {{ w.you|length }} yours{% endif %}{% if w.sessions %} · {{ w.sessions|length }} session{{ "s" if w.sessions|length != 1 }}{% endif %}</span></div>
   <div class="colbody"><ul class="alist">
   {% for c in w.you %}

@@ -691,3 +691,63 @@ def test_region_of_each_attention_kind():
     rows = [{"name": "a", "n": 2}, {"name": "b", "n": 1}]
     act = [{"card": {"board": "a"}}, {"card": {"board": "a"}}]
     assert data.rollup(rows, act) == {"busy": [{"name": "a", "needs": 2, "n": 2}], "quiet": 1}
+
+
+# The watch wall (docs/watch-wall-plan.md).
+
+def test_watch_wall_running_tile(live_pkt):
+    e, root, client = live_pkt
+    r = client.get("/watch.json?w=q")
+    assert r.status_code == 200
+    t, = r.json()["tiles"]
+    assert t["name"] == "q" and t["state"] == "RUNNING" and t["step"] == 2
+    assert t["live"] == "/p/q/%s/live" % root.wpid
+    assert t["outline"]["done"] == 1 and t["outline"]["total"] == 4
+    assert t["outline"]["bar"] == ["done", "pending", "pending", "deferred"]
+    assert t["outline"]["current"]
+    # A tool call with no result yet: its processes are at work, not the agent.
+    assert t["pending"] == "Read" and t["kind"] == "process" and "src/x.c" in t["text"]
+    assert len(t["rate"]) == 30 and t["ctx"] == 21005 and "result" not in t
+    # Auto mode puts what is running on the wall unasked.
+    d = client.get("/watch.json?auto=1").json()
+    assert d["auto"] == ["q"] and [x["name"] for x in d["tiles"]] == ["q"]
+    assert client.get("/watch.json").json()["tiles"] == []
+
+
+def test_watch_wall_finished_tiles(tree, client):
+    d = client.get("/watch.json?w=done,failed,asking,nosuch").json()
+    by = {t["name"]: t for t in d["tiles"]}
+    assert set(by) == {"done", "failed", "asking"}
+    assert by["done"]["kind"] == "done" and by["done"]["result"]["ok"] is True
+    assert by["done"]["result"]["steps"] >= 1
+    assert by["failed"]["kind"] == "failed" and by["failed"]["result"]["ok"] is False
+    assert by["asking"]["kind"] == "waiting" and by["asking"]["questions"] >= 1
+
+
+def test_watch_wall_page_and_buttons(tree, client):
+    r = client.get("/watch")
+    assert r.status_code == 200 and 'id="wall"' in r.text and "/static/watch.js" in r.text
+    assert client.get("/static/watch.js").status_code == 200
+    assert 'data-watch-name="done"' in client.get("/p/done").text
+    assert 'href="/watch"' in client.get("/").text
+
+
+def test_wall_activity_kind():
+    from work_packet.dash import wall
+    run = {"state": "RUNNING", "now": "Edit: x.py"}
+    assert wall.kind(dict(run, last_event_age=10))["kind"] == "agent"
+    assert wall.kind(dict(run, last_event_age=120))["text"] == "thinking"
+    busy = wall.kind(dict(run, last_event_age=900), {"pct": 380.0, "top": {"cmd": "verilator"}})
+    assert busy["kind"] == "process" and busy["text"] == "verilator" and busy["cpu"] == 380.0
+    q = wall.kind(dict(run, last_event_age=900), {"pct": 0.0, "top": None})
+    assert q["kind"] == "quiet" and "Edit: x.py" in q["text"]
+    # A long tool call that has stopped using CPU goes quiet too; on another host it can't.
+    tool = dict(run, last_event_age=900, pending="Bash", pending_label="make sim")
+    assert wall.kind(dict(tool), {"pct": 0.0})["kind"] == "quiet"
+    far = wall.kind(dict(tool, host="a9550", remote=True))
+    assert far["kind"] == "process" and far["text"] == "make sim on a9550"
+    sub = wall.kind(dict(tool, pending="Agent", pending_label="Survey the RTL"), {"pct": 0.0})
+    assert sub["kind"] == "agent" and sub["text"] == "sub-agent: Survey the RTL"
+    assert wall.kind({"state": "NEEDS_INPUT", "questions": 2})["text"] == \
+        "waiting on you · 2 questions"
+    assert wall.kind({"state": "RUNNABLE", "ball": "queued"})["kind"] == "queued"

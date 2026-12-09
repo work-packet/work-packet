@@ -37,6 +37,7 @@ table.procs td.cmd code { font-size: 11px; }
   {% if f %}<span class="muted">{{ f.calls }} calls{% if f.context %} · context {{ "{:,}".format(f.context) }}{% endif %} · {{ "{:,}".format(f.output_tokens) }} output tokens</span>{% endif %}
   {% if l.step %}<a href="/p/{{ e.name|urlencode }}/{{ l.wpid }}/{{ l.step.dir }}">full transcript</a>
   · <a href="/p/{{ e.name|urlencode }}/{{ l.wpid }}/{{ l.step.dir }}/raw">raw</a>{% endif %}
+  <button type="button" class="mini" data-watch-name="{{ e.name }}" style="margin-left:auto">Watch</button>
 </div>
 {% if l.questions %}<div class="flash bad">It is waiting for you: <a href="/p/{{ e.name|urlencode }}/{{ l.wpid }}#answer">answer {{ l.questions|length }} question{{ "s" if l.questions|length > 1 }}</a>.</div>{% endif %}
 

@@ -88,3 +88,20 @@ def test_bash_tool_wrapper_unwrapped():
                "eval 'make -j8 > b.log 2>&1; echo '\\''ok'\\''' < /dev/null && pwd -P >| /tmp/c-cwd")
     assert procs._unwrap(["/bin/bash", "-c", wrapped]) == "$ make -j8 > b.log 2>&1; echo 'ok'"
     assert procs._unwrap(["/bin/bash", "-c", "make"]) is None
+
+
+def test_of_steps_one_pass_for_many():
+    """The watch wall's scan (docs/watch-wall-plan.md): each step gets its own processes."""
+    a = subprocess.Popen(["sh", "-c", "sleep 30 & wait"], start_new_session=True)
+    b = subprocess.Popen(["sleep", "30"], env=dict(os.environ, WPK_WPID=WPID, WPK_STEP="7"),
+                         start_new_session=True)
+    try:
+        got = _wait_for(lambda: (lambda r: r if r["a"]["count"] >= 2 and r["b"]["count"] else None)(
+            procs.of_steps({"a": (a.pid, None, None), "b": (None, WPID, 7)})))
+        assert [p["pid"] for p in got["a"]["procs"]][0] == a.pid
+        assert [p["pid"] for p in got["b"]["procs"]] == [b.pid]
+        assert b.pid not in [p["pid"] for p in got["a"]["procs"]]
+    finally:
+        for p in (a, b):
+            os.killpg(p.pid, 9)
+            p.wait()

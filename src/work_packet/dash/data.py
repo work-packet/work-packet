@@ -1718,7 +1718,7 @@ def _tool_label(name, inp):
     inp = inp if isinstance(inp, dict) else {}
     if name == "Bash":
         return inp.get("description") or inp.get("command") or "", inp.get("command") or ""
-    for k in ("file_path", "path", "pattern", "url", "query"):
+    for k in ("file_path", "path", "pattern", "url", "query", "description"):
         if inp.get(k):
             return str(inp[k]), ""
     return "", ""
@@ -1777,7 +1777,26 @@ _feeds_lock = threading.Lock()
 def _feed_new():
     return {"ino": None, "off": 0, "uses": {},
             "out": {"events": [], "context": None, "output_tokens": 0, "calls": 0,
-                    "todos": None, "pending": None, "ended": None}}
+                    "todos": None, "pending": None, "ended": None, "rate": {}}}
+
+
+RATE_MIN = 40               # minutes of the events-per-minute counter kept (the watch wall)
+
+
+def _count(out, ts, n):
+    """``n`` events at ``ts`` (the line's ISO timestamp) into ``out["rate"]``,
+    a count per minute since the epoch."""
+    try:        # Claude Code's "2026-10-28T03:59:39.503Z"
+        t = datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (AttributeError, TypeError, ValueError):
+        return
+    if not n:
+        return
+    m = int(t) // 60
+    r = out.setdefault("rate", {})
+    r[m] = r.get(m, 0) + n
+    for k in [k for k in r if k <= m - RATE_MIN]:
+        del r[k]
 
 
 def _feed_line(f, line):
@@ -1790,6 +1809,7 @@ def _feed_line(f, line):
     if not isinstance(e, dict):
         return
     t = e.get("type")
+    n0 = len(out["events"])
     if t == "assistant":
         m = e.get("message") or {}
         u = m.get("usage") or {}
@@ -1813,7 +1833,7 @@ def _feed_line(f, line):
                 label, detail = _tool_label(name, inp)
                 ev = {"kind": "tool", "name": name, "label": _one_line(label),
                       "detail": _one_line(detail, 300) if detail != label else "",
-                      "result": None, "error": False}
+                      "result": None, "error": False, "at": e.get("timestamp")}
                 out["events"].append(ev)
                 uses[c.get("id")] = ev
     elif t == "user":
@@ -1828,7 +1848,10 @@ def _feed_line(f, line):
                 lines = [ln for ln in str(r or "").splitlines() if ln.strip()]
                 ev["error"] = bool(c.get("is_error"))
                 ev["result"] = _one_line(lines[-1] if lines else "(no output)", 200)
-    elif t == "result":
+                _count(out, e.get("timestamp"), 1)
+    if len(out["events"]) > n0:
+        _count(out, e.get("timestamp"), len(out["events"]) - n0)
+    if t == "result":
         out["ended"] = {"error": bool(e.get("is_error")), "cost": e.get("total_cost_usd"),
                         "turns": e.get("num_turns")}
 

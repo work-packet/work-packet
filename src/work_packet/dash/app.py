@@ -28,7 +28,7 @@ from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
 from .. import __about__, archived, clock, ide_sessions, layout, livecard, registry, views
-from . import data, dfmrun, markup, newjobs, panels, plan, tokens, vendored
+from . import data, dfmrun, markup, newjobs, panels, plan, tokens, vendored, wall
 from . import sched as dsched
 from ..sched.classes import CLASSES
 from .guard import split_host
@@ -47,7 +47,7 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "pane.js"), "
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Served from the package: compose.js, shell.js and the other scripts (no CDN, the CSP
 # is script-src 'self'); vendored libraries go through dash/vendored.py. Name -> media type.
-STATIC = {"board.js": "text/javascript", "packets.js": "text/javascript", "sched.js": "text/javascript", "compose.js": "text/javascript", "ide.js": "text/javascript", "new.js": "text/javascript", "shell.js": "text/javascript", "resolve.js": "text/javascript", "markup.js": "text/javascript", "console.js": "text/javascript", "studio.js": "text/javascript", "studio_chart.js": "text/javascript", "studio_wait.js": "text/javascript", "studio_files.js": "text/javascript", "studio_edit.js": "text/javascript", "ide_forward.js": "text/javascript", "ide_presence.js": "text/javascript", "ide_idle.js": "text/javascript", "desk.js": "text/javascript", "ide_desk.js": "text/javascript", "page.js": "text/javascript", "notify.js": "text/javascript", "jump.js": "text/javascript"}
+STATIC = {"board.js": "text/javascript", "packets.js": "text/javascript", "sched.js": "text/javascript", "compose.js": "text/javascript", "ide.js": "text/javascript", "new.js": "text/javascript", "shell.js": "text/javascript", "resolve.js": "text/javascript", "markup.js": "text/javascript", "console.js": "text/javascript", "studio.js": "text/javascript", "studio_chart.js": "text/javascript", "studio_wait.js": "text/javascript", "studio_files.js": "text/javascript", "studio_edit.js": "text/javascript", "ide_forward.js": "text/javascript", "ide_presence.js": "text/javascript", "ide_idle.js": "text/javascript", "desk.js": "text/javascript", "ide_desk.js": "text/javascript", "page.js": "text/javascript", "notify.js": "text/javascript", "jump.js": "text/javascript", "watch.js": "text/javascript"}
 REFRESH_S = 10
 STARTS = ("ide-web", "ide-desktop", "studio", "handoff", "none")   # collaboration.md W1
 LIVE_MS = 3000             # the live view refreshes faster
@@ -446,6 +446,32 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                                                                          who(request)),
                              projects=sorted(c["name"] for c in cards), side=side, here=None)
 
+    wall_cpu = wall.Cpu()
+
+    async def watch_page(request):
+        """The watch wall (``/watch``, docs/watch-wall-plan.md): a tile per watched
+        project, drawn by ``watch.js`` from ``/watch.json``. ``?w=`` adds to the set."""
+        return await arender(request, "watch.html", refresh_ms=LIVE_MS)
+
+    async def watch_json(request):
+        """The wall's tiles: ``?w=a,b`` the projects you watch, ``?auto=1`` adds the
+        running ones, those waiting on you and those just stopped (``wall.auto``)."""
+        q = request.query_params
+        names = [n for n in (q.get("w") or "").split(",") if n]
+        cols, _ = await board_of()
+        cards = [c for v in cols.values() for c in v]
+        auto = wall.auto(cards, clock.now()) if q.get("auto") == "1" else []
+        want = list(dict.fromkeys(names + auto))
+
+        def build():
+            es = {e["name"]: e for e in archived.entries(home) if e["name"] in want}
+            return wall.tiles(cards, es, want, cpu=wall_cpu)
+        ts = await run_in_threadpool(build)
+        return JSONResponse({"tiles": ts, "auto": auto, "at": time.time(),
+                             "known": sorted(c["name"] for c in cards),
+                             "host": __import__("socket").gethostname()},
+                            headers={"cache-control": "no-store"})
+
     async def jump_json(request):
         """What the jump box (Ctrl-K or /, ``jump.js``) searches: projects, boards
         and pages, each ``{"t": label, "k": kind, "u": url}`` (docs/dash-redesign-plan.md
@@ -457,7 +483,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         items.sort(key=lambda x: x["t"])
         items += [{"t": b, "k": "board", "u": "/b/%s" % urllib.parse.quote(b)} for b in boards]
         items += [{"t": t, "k": "page", "u": u} for t, u in (
-            ("Home", "/"), ("Activity", "/activity"), ("All packets", "/packets"),
+            ("Home", "/"), ("Watch wall", "/watch"), ("Activity", "/activity"),
+            ("All packets", "/packets"),
             ("Tidy", "/tidy"), ("Closed", "/closed"), ("Backlog", "/backlog"),
             ("Inbox (triage)", "/backlog#inbox"), ("Brief", "/brief"),
             ("Statistics", "/stats"), ("DFM runs", "/runs"), ("Scheduler", "/sched"),
@@ -3288,6 +3315,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         Route("/stats", stats_page),
         Route("/tidy", tidy_page),
         Route("/activity", activity_page),
+        Route("/watch", watch_page),
+        Route("/watch.json", watch_json),
         Route("/jump.json", jump_json),
         Route("/runs", runs_page),
         Route("/runs/{sid}", run_page),
