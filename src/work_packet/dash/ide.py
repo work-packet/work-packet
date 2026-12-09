@@ -816,6 +816,47 @@ class JobBackend(Backend):
         return next((r for r in jobs.all(self.home) if r.kind == "ide" and r.wpid == self.key),
                     None)
 
+    def _size_name(self, name):
+        """The size a job asked for as ``name`` gets: blank is the default."""
+        from ..sched import config as sconfig
+        try:
+            cfg = sconfig.load(self.home)
+        except registry.ConfigError:
+            return name or None
+        z = sconfig.size(cfg, name or "") or sconfig.size(cfg, cfg["default_size"])
+        return z.name if z else name or None
+
+    def live_size(self):
+        """The size of its job, or of the job asked for; None if neither."""
+        from ..sched import ide
+        rec = self.record()
+        if rec is not None and not rec.cancel:
+            return rec.size
+        rq = ide.get(self.key, self.home)
+        return self._size_name(rq.get("size")) if rq is not None else None
+
+    def resize(self, size):
+        """Opened at ``size`` while its job has another: end that job and ask for
+        one at ``size``, so VS Code gets what was asked for. True if it did."""
+        from ..sched import control, ide
+        from ..sched.dispatcher import _launch_ended
+        have = self.live_size()
+        if not size or have is None or self._size_name(size) == have:
+            return False
+        rec = self.record()
+        why = "restarted as %s (was %s)" % (self._size_name(size), have)
+        ide.withdraw(self.key, self.home)
+        if rec is not None and not rec.cancel:
+            control.cancel_jobs(lambda r: r.id == rec.id, "wpkd", why, h=self.home, lost=False)
+            _launch_ended(self.home, self.key, rec.ref)
+            try:                        # not the old job's server while it ends
+                os.unlink(os.path.join(self.dir, "endpoint"))
+            except OSError:
+                pass
+        self._start(replaces=rec.id if rec is not None else None)   # ending or not
+        log.info("VS Code's server %s: %s", self.key, why)
+        return True
+
     def endpoint(self):
         from ..sched import ide
         return ide.endpoint(self.key, self.home)
@@ -844,6 +885,8 @@ class JobBackend(Backend):
             if os.path.exists(ide.req_path(self.key, self.home)):
                 return "waiting for room in the pool (an IDE goes first in line)"
             return "not asked for"
+        if rec.cancel and os.path.exists(ide.req_path(self.key, self.home)):
+            return "restarting: its job %s is ending (%s)" % (rec.ref, rec.cancel_why)
         if rec.state == "PENDING":
             return "its job %s is waiting in the batch queue" % rec.ref
         return "VS Code is starting in job %s" % rec.ref
@@ -872,7 +915,7 @@ class JobBackend(Backend):
             if self._idle is None or self._idle.done():
                 self._idle = asyncio.ensure_future(self._idle_loop())
 
-    def _start(self):
+    def _start(self, replaces=None):
         from ..sched import authz, ide
         private_dirs(self.home, self.key)
         self._prepare()
@@ -886,7 +929,7 @@ class JobBackend(Backend):
                     QUALITY, rel["commit"]), version=rel["version"])
             ide.request(self.key, self.size(), self.job_argv(lid, rel),
                         self.by or authz.principal_cli(), self._target(), self.home,
-                        launch=lid)
+                        launch=lid, replaces=replaces)
         self.poke()
         log.info("asked for a job for VS Code's server %s (%s)", self.key, self.transport)
 
@@ -1222,21 +1265,26 @@ class Backends:
 
     def _register(self, key, path, size):
         private_dirs(self.home, key)
-        if self.slot:
-            sz = os.path.join(server_dir(self.home, key), "size")
-            with open(sz + ".tmp", "w") as fp:
-                fp.write(size or "")
-            os.replace(sz + ".tmp", sz)
         t = os.path.join(server_dir(self.home, key), "target")
         try:
             with open(t) as fp:
-                if fp.read() == os.path.abspath(path):
-                    return key
+                same = fp.read() == os.path.abspath(path)
         except OSError:
-            pass
-        with open(t + ".tmp", "w") as fp:
-            fp.write(os.path.abspath(path))
-        os.replace(t + ".tmp", t)
+            same = False
+        if not same:
+            with open(t + ".tmp", "w") as fp:
+                fp.write(os.path.abspath(path))
+            os.replace(t + ".tmp", t)
+        if self.slot:
+            # No size (the menu's "same size"): a running job keeps its own; a new
+            # one gets the default. Another size than its job's restarts it.
+            be = self.get(key)
+            if size or be.live_size() is None:
+                sz = os.path.join(server_dir(self.home, key), "size")
+                with open(sz + ".tmp", "w") as fp:
+                    fp.write(size or "")
+                os.replace(sz + ".tmp", sz)
+            be.resize(size)
         return key
 
     def get(self, key):

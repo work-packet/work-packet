@@ -539,7 +539,11 @@ in a slot, like the agent:
   --port 0` and `--connection-token-file` (0600, made by wpkd), as a job
   of the size you pick in the Open menu (`look` by default, `sim` to build
   and simulate in its terminals), with `[sched.ide] run_limit` (default
-  24 h). On slurm and LSF it runs under `node_env` and the size's `env`, like a
+  24 h). The menu's first choice, "same size", keeps a running job's size
+  (and gives a new one the default). Opening it at another size than its job
+  has restarts it: that job is cancelled ("restarted as sim (was look)"), and
+  the new one is asked for once it ends. What runs in its terminals ends
+  too. On slurm and LSF it runs under `node_env` and the size's `env`, like a
   step, so tools in its terminals find the same PATH and settings. Its
   interpreter is `python3` from that PATH, not the dash's own (a path the node
   may not have), so `node_env` must put wpk's venv first; `wpk sched doctor`

@@ -22,17 +22,18 @@ def req_path(key, h=None):
     return os.path.join(req_dir(h), key + ".json")
 
 
-def request(key, size, argv, by, target, h=None, launch=None):
+def request(key, size, argv, by, target, h=None, launch=None, replaces=None):
     """Ask for an IDE job (once: an existing request is kept). ``launch``: the
     id the server's processes get (``ide_launch``), so the job's ID can be
-    added to it."""
+    added to it. ``replaces``: the ID of the job it restarts at another size;
+    the request waits for that job to end, and its end does not withdraw it."""
     os.makedirs(req_dir(h), exist_ok=True)
     p = req_path(key, h)
     if os.path.exists(p):
         return False
     fsutil.atomic_write(p, json.dumps({
         "key": key, "size": size, "argv": list(argv), "by": by, "target": target,
-        "launch": launch,
+        "launch": launch, "replaces": replaces,
         "t": schema.format_timestamp(clock.now())}) + "\n")
     return True
 
@@ -42,6 +43,16 @@ def withdraw(key, h=None):
         os.unlink(req_path(key, h))
     except FileNotFoundError:
         pass
+
+
+def get(key, h=None):
+    """The request for ``key``, or None."""
+    try:
+        with open(req_path(key, h)) as fp:
+            d = json.load(fp)
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
 
 
 def requests(h=None):

@@ -314,6 +314,7 @@ def _cpu(s):
 
 def sacct(args):
     fields, ids, parsable, header = ["JobID", "JobName", "State", "ExitCode"], None, False, True
+    alloc = False
     i = 0
     while i < len(args):
         a = args[i]
@@ -329,6 +330,8 @@ def sacct(args):
             parsable = True
         elif a in ("-n", "--noheader"):
             header = False
+        elif a in ("-X", "--allocations"):
+            alloc = True
         i += 1
     rows = [j for j in all_jobs() if ids is None or str(j["id"]) in ids]
     sep = "|" if parsable else " "
@@ -341,10 +344,14 @@ def sacct(args):
         vals = {"JobID": str(j["id"]), "JobName": j["name"], "State": st,
                 "ExitCode": "%d:%d" % (j.get("exit") or 0, j.get("signal") or 0),
                 "Start": _ts(j.get("start_t")), "End": _ts(j.get("end_t")),
-                "TotalCPU": _cpu(j.get("cpu_s")), "AllocCPUS": str(j["cpus"]),
+                # As real slurm: the allocation line alone (-X) has no CPU time.
+                "TotalCPU": _cpu(0 if alloc else j.get("cpu_s")), "AllocCPUS": str(j["cpus"]),
                 "NodeList": NODE if j.get("start_t") else "None assigned",
                 "Elapsed": _cpu((j.get("end_t") or time.time()) - (j.get("start_t") or time.time()))}
         print(sep.join(vals.get(f, "") for f in fields))
+        if not alloc and j.get("start_t"):
+            vals["JobID"] = "%s.batch" % j["id"]
+            print(sep.join(vals.get(f, "") for f in fields))
     return 0
 
 

@@ -250,11 +250,16 @@ class Dispatcher:
                       submitted=r.submitted, started=started, end=_ts(now), wall_s=wall,
                       cpu_s=st.cpu_s, low_cpu=low or None, cancelled=r.cancel_why,
                       lost=st.reason if lost else None, how=st.reason if not lost else None)
-        if r.kind == "ide":                 # closed, idle or out of time: asked for again
-            from . import ide                # when someone opens it, not by a tab reconnecting.
-            ide.withdraw(r.wpid, self.h)     # Marked before the job goes: whoever sees no job
-            ide.mark_stopped(r.wpid, r.cancel_why or "its job ended (%s)" % (   # sees it stopped
-                st.reason or "exit %s" % st.code), self.h, replace=False)
+        if r.kind == "ide":
+            # Closed, idle or out of time: asked for again when someone opens it, not
+            # by a tab reconnecting. Marked before the job goes: whoever sees no job
+            # sees it stopped. A job restarted at another size leaves its
+            # replacement's request alone.
+            from . import ide
+            if (ide.get(r.wpid, self.h) or {}).get("replaces") != r.id:
+                ide.withdraw(r.wpid, self.h)
+                ide.mark_stopped(r.wpid, r.cancel_why or "its job ended (%s)" % (
+                    st.reason or "exit %s" % st.code), self.h, replace=False)
         jobs.remove(r.id, self.h)
         if r.kind == "ide":
             from . import ide

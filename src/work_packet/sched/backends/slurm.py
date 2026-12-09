@@ -146,7 +146,9 @@ class Slurm(Backend):
         return out
 
     def _acct(self, ids):
-        p = self._run("sacct", ["-j", ",".join(ids), "-X", "-n", "-P", "-o",
+        # Not -X: the allocation line alone reports no CPU time; without it the
+        # job's line sums its steps' (TotalCPU). Its steps' lines are skipped below.
+        p = self._run("sacct", ["-j", ",".join(ids), "-n", "-P", "-o",
                                 "JobID,State,ExitCode,Start,End,TotalCPU,NodeList"])
         out = {}
         for line in p.stdout.splitlines():

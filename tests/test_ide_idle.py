@@ -223,6 +223,43 @@ def test_a_stopped_ide_starts_again_only_when_you_ask(home, tmp_path):
         pool.close()
 
 
+def test_another_size_restarts_the_job(home, tmp_path):
+    from work_packet.dash.app import create_app
+    from work_packet.sched import events
+    config(home, jobs=4, sizes={"big": {"cpus": 2}})
+    pool = Pool(home)
+    try:
+        bs = backends(home, tmp_path, poke=pool.poke.set)
+        key = bs.register("/x", size="look")
+        with TestClient(create_app(home, ide_backend=bs),
+                        base_url="http://127.0.0.1:7878") as c:
+            get_until_up(c, "/ide/%s/" % key)
+            first = jobs.all(home)[0]
+            assert first.size == "look"
+            bs.register("/x")                       # the menu's "same size"
+            bs.register("/x", size="look")
+            assert [(r.id, r.cancel) for r in jobs.all(home)] == [(first.id, None)]
+            bs.register("/x", size="big")
+            assert jobs.all(home)[0].cancel and ide.get(key, home)["replaces"] == first.id
+            assert "restarting" in bs.get(key).state()
+            pool.poke.set()
+            deadline = time.time() + 30
+            while time.time() < deadline:
+                recs = jobs.all(home)
+                if [r.size for r in recs] == ["big"] and ide.endpoint(key, home):
+                    break
+                time.sleep(0.1)
+            assert [r.size for r in jobs.all(home)] == ["big"]
+            get_until_up(c, "/ide/%s/" % key)
+            assert ide.stopped(key, home) is None
+            why = [e["why"] for e in events.read(home) if e["type"] == "cancelled"]
+            assert why == ["restarted as big (was look)"]
+            bs.register("/x")                       # same size: big stays
+            assert [(r.size, r.cancel) for r in jobs.all(home)] == [("big", None)]
+    finally:
+        pool.close()
+
+
 def test_stop_on_the_pool_page(home, tmp_path):
     from work_packet.dash.app import create_app
     config(home, jobs=2)

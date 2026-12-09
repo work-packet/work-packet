@@ -106,7 +106,7 @@ def test_steps_run_to_completion_on_the_farm(home, backend):
     subs = calls(SUBMIT[backend])
     assert subs and all(("--account" if backend == "slurm" else "-P") in c for c in subs)
     f = evs(home, "finished")[0]
-    assert f["code"] == 0 and f["wall_s"] is not None and f["cpu_s"] is not None
+    assert f["code"] == 0 and f["wall_s"] is not None and f["cpu_s"] > 0
     assert f["host"] == "fake1"
     assert len(calls(POLL[backend])) >= len(subs)
     ch = explain.core_hours(home)
