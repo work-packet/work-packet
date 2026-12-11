@@ -145,7 +145,7 @@ def test_ask_the_agent_in_the_project_dir(tmp_path, fake):
         ag.wait(cid)
         say = _events(ag, cid, "say")
         assert say and "You asked: why is it stuck?" in say[0]["text"]
-        assert "model haiku" in say[0]["text"]
+        assert "model sonnet" in say[0]["text"]
         assert "cwd %s" % layout.packet_folder(e["path"]) in say[0]["text"]
         end = _events(ag, cid, "end")[-1]
         assert end["ok"] and end["cost"] > 0
@@ -222,14 +222,14 @@ def test_conversations_per_scope(tmp_path, fake):
 def test_model_and_server_scope(tmp_path, fake):
     from work_packet.dash import agent
     c, ag = _agent_client(tmp_path, fake)
-    assert _run(c, "/model")["text"] == "model: haiku"
-    r = _run(c, "/model sonnet")
-    assert r["ok"] and r["model"] == "sonnet"
+    assert _run(c, "/model")["text"] == "model: sonnet"
+    r = _run(c, "/model opus")
+    assert r["ok"] and r["model"] == "opus"
     assert not _run(c, "/model 'x; rm'")["ok"]
     r = _run(c, "what is the server doing?", "/runs")
     ag.wait(r["conv"])
     say = _events(ag, r["conv"], "say")[0]["text"]
-    assert "model sonnet" in say
+    assert "model opus" in say
     assert "cwd %s" % (agent.source_repo() or ag.home) in say
 
 
@@ -394,3 +394,122 @@ def test_done_and_reopen(tmp_path, fake):
     assert pkt.load_status()[0]["lifecycle"] == "open"
     assert _run(c, "/drop", "/p/a/" + pkt.wpid)["ok"]
     assert pkt.load_status()[0]["lifecycle"] == "dropped"
+
+
+# --- dash tasks from the console (docs/console-actions-plan.md) -----------------
+
+def test_proposed_in_read_write():
+    text = "/show\n/pause a1\n/resume a1\n/drop a1\n/answer @a1 q1=yes\n/open a1\n/ide a1"
+    ro = console.proposed(text)
+    assert [p["auto"] for p in ro] == [True, False, False, False, False, False, False]
+    rw = console.proposed(text, rw=True, max_actions=1)
+    # read-only ones run; one change runs, the next waits; the dangerous ones wait
+    assert [p["auto"] for p in rw] == [True, True, False, False, False, True, False]
+
+
+def test_read_write_switch_runs_proposals(tmp_path, fake):
+    from work_packet.dash import agent
+    e, pkt = _new("a")
+    c, ag = _agent_client(tmp_path, fake)
+    page = "/p/a/" + pkt.wpid
+    r = _run(c, "/rw", page)
+    assert r["ok"] and r["access"] == "rw" and "/drop" in r["text"]
+    cid = r["conv"]
+    assert ag.get(cid)["access"] == "rw"
+    assert c.get("/console/conv?path=" + page).json()["conv"]["access"] == "rw"
+    assert "Access now: read-write" in agent.primer(console.scope_of(page), console.Ctx(),
+                                                     ag.get(cid))
+    ag.wait(_run(c, "please propose something", page)["conv"])
+    assert _state(pkt) == "PAUSED"                        # /pause ran without a click
+    ran = [x for x in _events(ag, cid, "cmd") if x.get("auto")]
+    assert [x["line"] for x in ran][:2] == ["/show", "/pause"]
+    r = _run(c, "/ro", page)
+    assert r["access"] == "ro" and ag.get(cid)["access"] == "ro"
+    # /rw is the person's: the agent cannot propose it
+    assert console.proposed("/rw\n/ro") == []
+
+
+def test_read_write_needs_the_right(tmp_path, fake, monkeypatch):
+    from work_packet.sched import authz
+    _new("a")
+    c, ag = _agent_client(tmp_path, fake)
+    monkeypatch.setattr(authz, "check", lambda *a, **k: (_ for _ in ()).throw(
+        authz.Denied("unix:eve may not agent-write here")))
+    r = _run(c, "/rw", "/p/a")
+    assert not r["ok"] and "may not agent-write" in r["text"]
+
+
+def test_start_makes_a_packet_and_opens_it(tmp_path, fake):
+    import os
+    import time
+    from work_packet import registry
+    c, ag = _agent_client(tmp_path, fake)
+    src = tmp_path / "deck.py"
+    src.write_text("print('deck')\n")
+    assert "folder" in _run(c, "/start")["text"]
+    assert not _run(c, "/start nosuch name=x")["ok"]
+    assert "--open" in _run(c, "/start folder name=x --open vim")["text"]
+    r = _run(c, "/start folder name=s1 dir=%s copy=%s --open ide-web" % (tmp_path / "pk", src))
+    assert r["ok"] and r["job"] and r["href"] == "/new/job/%s/log" % r["job"]
+    assert any("copy %s" % src in ln["text"] for ln in r["lines"])
+    for _ in range(100):
+        done = [x for x in _events(ag, r["conv"], "cmd") if x.get("job")]
+        if done:
+            break
+        time.sleep(0.05)
+    out = done[0]["out"]
+    assert out["ok"] and out["go"] and out["href"] == "/p/s1?open=ide-web", out
+    assert registry.get("s1")
+    assert os.path.isfile(tmp_path / "pk" / "s1" / "deck.py")
+    # a refusal is at once, with nothing made
+    r = _run(c, "/start folder name=s2 dir=%s copy=%s" % (tmp_path / "pk", tmp_path / "gone"))
+    assert not r["ok"] and "no such file" in r["text"]
+
+
+def test_ide_opens_the_packet_page(tmp_path, fake):
+    e, pkt = _new("a")
+    c, ag = _agent_client(tmp_path, fake)
+    page = "/p/a/" + pkt.wpid
+    r = _run(c, "/ide --size=look", page)
+    assert r["ok"] and r["go"] and r["href"] == page + "?open=ide-web&size=look"
+    assert _run(c, "/ide a --desktop")["href"] == "/p/a?open=ide-desktop"
+    html = c.get(page + "?open=ide-web&size=look").text
+    assert 'id="autoopen"' in html and 'name="size" value="look"' in html
+
+
+def test_dash_tasks_as_commands(tmp_path, fake):
+    from work_packet import inbox, registry
+    e, pkt = _new("a")
+    c = _client()
+    page = "/p/a/" + pkt.wpid
+    registry.new_board("tools")
+    r = _run(c, "/board tools", page)
+    assert r["ok"] and "moved a from main to tools" in r["text"]
+    assert registry.get("a")["board"] == "tools"
+    assert not _run(c, "/board nope", page)["ok"]
+    r = _run(c, "/todo look at the deck later", page)
+    assert r["ok"]
+    got = [d for d in inbox.items(registry.home()) if d["text"] == "look at the deck later"]
+    assert got and got[0]["project"] == "a" and got[0]["source"] == "console"
+    assert _run(c, "/prio high", page)["ok"]
+    assert "high" in str(registry.get("a"))
+    assert not _run(c, "/prio sky-high", page)["ok"]
+    assert _run(c, "/size none", page)["ok"]
+    assert _run(c, "/next", page)["ok"]
+    assert _run(c, "/hold @a for the demo", page)["ok"]
+    assert _run(c, "/hold release", page)["ok"]
+    r = _run(c, "/take", page)
+    assert r["ok"] and _state(pkt) == "PAUSED"
+    r = _run(c, "/close --delete", page)
+    assert r["go"] and r["href"] == "/p/a/close?delete=1"
+    assert registry.get("a")                              # nothing closed yet
+    r = _run(c, "/close finished with it", page)
+    assert r["ok"] and r["href"].startswith("/closed/"), r
+    assert registry.get("a") is None
+
+
+def test_only_the_owner_closes_or_goes_read_write(tmp_path, fake):
+    _new("a")
+    ctx = console.Ctx(owner=False)
+    assert "owner" in console.run("/close @a", console.scope_of("/"), ctx)["text"]
+    assert console.COMMANDS["close"].danger

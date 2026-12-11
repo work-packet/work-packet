@@ -47,7 +47,8 @@ TOOLS = ("Read", "Grep", "Glob", "Bash")
 # Read-only wpk subcommands and ls; dontAsk refuses everything else.
 WPK_RO = ("ps", "show", "log", "report", "stats", "sched", "path", "history list",
           "request list", "board list", "card list", "card show", "watch list", "url",
-          "check")
+          "check", "context", "template list", "template show", "start --list",
+          "start --dry-run")
 ALLOWED = ("Read", "Grep", "Glob", "Bash(ls *)", "Bash(ls)") + tuple(
     "Bash(wpk %s *)" % c for c in WPK_RO) + tuple("Bash(wpk %s)" % c for c in WPK_RO)
 GUIDE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -160,7 +161,8 @@ class Agents:
                 "cwd": cwd, "project_dir": project_dir, "by": by,
                 "model": model or config(self.home)["model"],
                 "session": str(uuid.uuid4()), "started": False, "created": now,
-                "updated": now, "title": "", "turns": 0, "cost": 0.0, "mode": mode}
+                "updated": now, "title": "", "turns": 0, "cost": 0.0, "mode": mode,
+                "access": "ro"}
         self._save(meta)
         return meta
 
@@ -559,8 +561,21 @@ def primer(scope, ctx, meta):
         out += ["## Projects", ""]
         for e in ctx.projects()[:40]:
             out.append("- %s: %s" % (e["name"], e["path"]))
-    out += ["", "## Slash commands (the person runs these)", ""]
+    rw = meta.get("access") == "rw"
+    out += ["", "## Access now: %s" % ("read-write" if rw else "read-only"), ""]
+    if rw:
+        out.append("The commands you propose run as soon as your reply ends, as if the "
+                   "person typed them, except those marked (needs a click); at most %d "
+                   "that change state per reply. Propose only what the person asked for, "
+                   "and ask first when a choice is theirs." % config(ctx.home)["max_actions"])
+    else:
+        out.append("The commands you propose wait for the person to click Run (the read-only "
+                   "ones run at once). They can switch the console to read-write with /rw.")
+    out += ["", "## Slash commands", ""]
     for c in console.complete():
+        if c["name"] in console.NOT_PROPOSED:
+            continue
         out.append("- /%s %s: %s%s" % (c["name"], c["usage"], c["help"],
+                                        " (needs a click)" if c["danger"] else
                                         "" if c["changes"] else " (read-only)"))
     return "\n".join(out) + "\n"

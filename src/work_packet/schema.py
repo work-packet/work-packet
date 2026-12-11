@@ -121,8 +121,9 @@ DESKTOP_DEFAULTS = {                  # docs/desktop.md §0, §7.1
 DESKTOP_WMS = ("auto", "fvwm", "xfwm4", "xfce", "none")
 DESKTOP_BROWSERS = ("client", "desk")
 CONSOLE_DEFAULTS = {                  # docs/console.md §3
-    "model": "haiku",                  # the agent's model; /model changes one conversation's
-    "budget_usd": 0.5,                 # the most one reply may spend
+    "model": "sonnet",                 # the agent's model; /model changes one conversation's
+    "budget_usd": 1.0,                 # the most one reply may spend
+    "max_actions": 5,                  # changing commands run at once per reply in read-write
     "max_running": 4,                  # replies at once, across conversations
     "timeout_s": 600,                  # a reply is stopped after this long
 }
@@ -885,10 +886,10 @@ def _validate_console(d):
     out = _unknown(t, tuple(CONSOLE_DEFAULTS), "console")
     if "model" in t and not (isinstance(t["model"], str) and t["model"].strip()):
         out.append(_err("console.model", "must be a model name"))
-    v = t.get("budget_usd", 0.5)
+    v = t.get("budget_usd", 1.0)
     if not (isinstance(v, (int, float)) and not isinstance(v, bool) and v > 0):
         out.append(_err("console.budget_usd", "must be a number > 0"))
-    for k in ("max_running", "timeout_s"):
+    for k in ("max_running", "timeout_s", "max_actions"):
         m = t.get(k, 1)
         if not (isinstance(m, int) and not isinstance(m, bool) and m > 0):
             out.append(_err("console." + k, "must be a positive whole number"))

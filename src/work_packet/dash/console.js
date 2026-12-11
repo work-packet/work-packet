@@ -18,6 +18,10 @@
   var sock = null;
   var lastT = 0;
   var seen = {};
+  var since = Date.now() / 1000;   // cards after this are news: they may open a tab
+  var model = box.querySelector(".con-model");
+  var access = box.querySelector(".con-access");
+  var MODELS = ["haiku", "sonnet", "opus"];
 
   function load(k, d) { try { return JSON.parse(localStorage.getItem(KEY + k)) || d; } catch (e) { return d; } }
   function save(k, v) { try { localStorage.setItem(KEY + k, JSON.stringify(v)); } catch (e) { /* none */ } }
@@ -119,6 +123,35 @@
     flush();
     put(box2);
   }
+  // The agent's model: a picker over the usual ones and whatever this conversation has.
+  function setModel(m) {
+    model.hidden = !m;
+    if (!m) return;
+    model.textContent = "";
+    MODELS.concat(MODELS.indexOf(m) < 0 ? [m] : []).forEach(function (n) {
+      var o = el("option", null, n); o.value = n; o.selected = n === m; model.appendChild(o);
+    });
+  }
+  model.addEventListener("change", function () { send("/model " + model.value, {quiet: true}); });
+  // Read-only (proposals wait for Run) or read-write (they run at once).
+  function setAccess(a) {
+    access.hidden = !a;
+    access.dataset.a = a || "ro";
+    access.textContent = a === "rw" ? "read-write" : "read-only";
+    access.classList.toggle("rw", a === "rw");
+  }
+  access.addEventListener("click", function () {
+    send(access.dataset.a === "rw" ? "/ro" : "/rw", {quiet: true});
+  });
+  // A page the agent's command (or a packet it started) says to go to: a new tab, so
+  // the conversation stays. Not a click, so the browser may block it: say so.
+  function openTab(href) {
+    if (!href || href.charAt(0) !== "/" || href.charAt(1) === "/") return;
+    if (!window.open(href, "_blank"))
+      put(el("div", "con-tool", "the browser blocked a new tab: follow the link above, "
+             + "or allow pop-ups for this board"));
+  }
+
   function event(ev) {
     if (ev.k === "busy") { busy(ev.on); return; }
     var key = ev.t + ":" + ev.k + ":" + (ev.text || ev.line || ev.what || ev.ref || "").length;
@@ -126,8 +159,11 @@
     seen[key] = true;
     if (ev.t > lastT) lastT = ev.t;
     if (ev.k === "cmd") {
-      card(ev.line, ev.out || {}, ev.auto ? "ran at once" : null);
+      var o = ev.out || {};
+      card(ev.line, o, ev.auto ? "ran at once" : ev.job ? "job " + ev.job : null);
       if (ev.ref) mark(ev.ref, ev.auto ? "ran at once" : "ran");
+      if ((ev.auto || ev.job) && o.go && ev.t >= since) openTab(o.href);
+      if (o.access) setAccess(o.access);
     }
     else if (ev.k === "decline") mark(ev.ref, "dismissed");
     else if (ev.k === "ask") put(el("div", "con-in con-ask", ev.text));
@@ -169,7 +205,8 @@
       .then(function (r) {
         out.textContent = ""; seen = {}; lastT = 0; props = {};
         conv = r.conv ? r.conv.id : null;
-        box.querySelector(".con-model").textContent = r.conv ? r.conv.model : "";
+        setModel(r.conv ? r.conv.model : null);
+        setAccess(r.conv ? r.conv.access || "ro" : r.agent ? "ro" : null);
         (r.events || []).forEach(event);
         busy(!!r.busy);
         connect();
@@ -197,7 +234,8 @@
         return;
       }
       if (r.conv && r.conv !== conv) { conv = r.conv; connect(); }
-      if (r.model) box.querySelector(".con-model").textContent = r.model;
+      if (r.model) setModel(r.model);
+      if (r.access) setAccess(r.access);
       if (r.declined) { /* marked already */ }
       else if (r.t && r.conv) event({k: "cmd", t: r.t, line: line, out: r, ref: body.ref});
       else if (!r.asked) card(line, r);

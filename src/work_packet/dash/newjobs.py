@@ -28,10 +28,10 @@ class CreateJobs:
         self.jobs = {}                # id -> job dict
         self.subs = {}                # id -> [(loop, queue)]
 
-    def start(self, recipe, folder, finish, h=None):
+    def start(self, recipe, folder, finish, h=None, on_done=None):
         """Make ``recipe`` in a thread; ``finish(plan)`` gives the page to go to
-        once it is made. Returns the job id. Raises ValueError while another job
-        makes the same folder."""
+        once it is made; ``on_done(ev)`` gets the last event (``done``). Returns
+        the job id. Raises ValueError while another job makes the same folder."""
         from .. import progress, starters
         with self.lock:
             for j in self.jobs.values():
@@ -50,14 +50,20 @@ class CreateJobs:
                 with job["_cancel"].on():
                     plan = starters.make(recipe, h, progress=lambda ev: self.emit(jid, ev))
                 url = finish(plan)
-                self.emit(jid, {"k": "done", "ok": True, "url": url, "name": plan.name})
+                done = {"k": "done", "ok": True, "url": url, "name": plan.name}
             except progress.Cancelled:
-                self.emit(jid, {"k": "done", "ok": False, "cancelled": True,
-                                "error": "Cancelled: nothing was created."})
+                done = {"k": "done", "ok": False, "cancelled": True,
+                        "error": "Cancelled: nothing was created."}
             except Exception as e:    # noqa: BLE001  shown on the page, not lost in a thread
                 msg = str(e) if isinstance(e, (starters.StartError, OSError, ValueError)) \
                     else "%s: %s" % (type(e).__name__, e)
-                self.emit(jid, {"k": "done", "ok": False, "error": msg})
+                done = {"k": "done", "ok": False, "error": msg}
+            self.emit(jid, done)
+            if on_done is not None:
+                try:
+                    on_done(dict(done, job=jid))
+                except Exception:     # noqa: BLE001  the job is made; only the news is lost
+                    pass
 
         threading.Thread(target=run, name="new-%s" % jid, daemon=True).start()
         return jid

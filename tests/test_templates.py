@@ -317,6 +317,24 @@ def test_cli_start_from_template(home, source, tmp_path, capsys):
     assert "Templates" in out and "fix" in out
 
 
+def test_console_start_from_template(home, source, tmp_path):
+    import time
+    from work_packet.dash import console, newjobs
+    _repo_config(source)
+    _fix(home)
+    ctx = console.Ctx(home, jobs=newjobs.CreateJobs(home))
+    sc = console.scope_of("/")
+    r = console.run("/start fix repo=@dvs dir=%s" % tmp_path, sc, ctx)
+    assert not r["ok"] and "Issue: required" in r["text"]
+    assert "wpk template list" in console.run("/start nosuch name=x", sc, ctx)["text"]
+    r = console.run("/start fix repo=@dvs issue=7 dir=%s" % tmp_path, sc, ctx)
+    assert r["ok"] and any("from template fix" in ln["text"] for ln in r["lines"]), r
+    for _ in range(200):
+        if ctx.jobs.get(r["job"])["state"] != "run":
+            break
+        time.sleep(0.05)
+    assert registry.get("dvs-7")
+
 def test_batch_with_templates(home, source, tmp_path, monkeypatch, capsys):
     _repo_config(source)
     _fix(home)

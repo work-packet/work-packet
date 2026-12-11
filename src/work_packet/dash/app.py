@@ -1197,6 +1197,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         ol = await run_in_threadpool(data.outline, Packet(root["path"])) if root else None
         return await arender(request, "project.html", rp=rp, live=True, asks=asks, vsc=vsc, ol=ol,
                       autoopen=auto if auto in ("ide-web", "ide-desktop", "studio") else None,
+                      autosize=request.query_params.get("size") or None,
                       jobs=jl[:10], more_jobs=max(len(jl) - 10, 0), now_t=time.time(),
                       is_owner=is_owner(request), sv=sv,
                       span=views.span, jobs_label=jobs.label,
@@ -1283,6 +1284,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         return await arender(request, "packet.html", e=e, p=p, live=True, classes=CLASSES, dfm=dfm,
                       convs=convs, docs_built=built, vsc=vsc, rl=rl, strand=strand, desk=desk,
                       autoopen=auto if auto in ("ide-web", "ide-desktop", "studio") else None,
+                      autosize=request.query_params.get("size") or None,
                       sch=dsched.packet_info(snap, e, request.path_params["wpid"]),
                       tk=await run_in_threadpool(tokens.packet, e, request.path_params["wpid"]))
 
@@ -2303,7 +2305,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             body = json.loads((await request.body()) or b"{}")
         except ValueError:
             body = {}
-        ctx = console.Ctx(home, who(request), authz.principal_of(request), poke, agents)
+        ctx = console.Ctx(home, who(request), authz.principal_of(request), poke, agents,
+                          jobs, is_owner(request))
         out = await run_in_threadpool(console.line, str(body.get("line") or ""),
                                       console.scope_of(str(body.get("path") or "/")), ctx,
                                       body.get("ref"), body.get("decline"))
@@ -2364,7 +2367,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         if m is None:
             return JSONResponse({"conv": None, "events": [], "agent": True})
         ev = await run_in_threadpool(agents.transcript, m["id"])
-        return JSONResponse({"conv": {k: m[k] for k in ("id", "model", "title", "cwd")},
+        return JSONResponse({"conv": dict({k: m[k] for k in ("id", "model", "title", "cwd")},
+                                          access=m.get("access") or "ro"),
                              "events": ev, "busy": agents.busy(m["id"]), "agent": True})
 
     async def console_ws(ws):

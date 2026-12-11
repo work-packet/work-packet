@@ -16,8 +16,8 @@ import time
 
 from .. import layout
 
-RECIPE_KEYS = ("name", "dir", "folder", "clone", "objective", "inputs", "origin", "model",
-               "harness", "extra", "hold", "from", "board", "deliver")
+RECIPE_KEYS = ("name", "dir", "folder", "clone", "objective", "inputs", "copy", "origin",
+               "model", "harness", "extra", "hold", "from", "board", "deliver")
 CLONE_KEYS = ("url", "ref", "branch", "share", "tool")
 CLONE_TOOLS = ("ivpm", "git")         # dash-create-progress-design.md: ivpm, the default
 DELIVER = ("push", "draft-pr", "pr")   # docs/agent-dispatch.md §5.4
@@ -174,6 +174,15 @@ def check(recipe):
         if not (isinstance(i, dict) and i.get("name") and isinstance(i.get("text"), str)) \
                 or os.path.basename(i["name"]) != i["name"] or i["name"].startswith("."):
             raise StartError("inputs: each needs a plain file name and text")
+    cp = r.get("copy")
+    if isinstance(cp, str):
+        cp = [x.strip() for x in cp.split(",") if x.strip()]
+    if cp is not None:
+        if not isinstance(cp, list) or not all(isinstance(x, str) and x for x in cp):
+            raise StartError("copy: a list of paths")
+        r["copy"] = [os.path.abspath(os.path.expanduser(x)) for x in cp]
+        if not r["copy"]:
+            del r["copy"]
     if r.get("origin") is not None and not isinstance(r["origin"], dict):
         raise StartError("origin: a table")
     d = r.get("deliver")
@@ -308,6 +317,8 @@ def preview(recipe, h=None):
         out.append("works in the folder as it is")
     for i in r.get("inputs") or []:
         out.append("input state/%s (%d lines)" % (i["name"], i["text"].count("\n") + 1))
+    for src, dst in _copies(r, folder):
+        out.append("copy %s to %s" % (src, dst))
     if r.get("origin"):
         o = r["origin"]
         if o.get("kind") != "template":
@@ -522,6 +533,11 @@ def make(recipe, h=None, progress=None):
             root = Packet(layout.run_dir(plan.path, plan.root))
             for i in r.get("inputs") or []:
                 fsutil.atomic_write(os.path.join(root.state_dir, i["name"]), i["text"])
+            for src, dst in _copies(r, folder):
+                if os.path.isdir(src):
+                    shutil.copytree(src, dst, symlinks=True)
+                else:
+                    shutil.copy2(src, dst)
         if r.get("board"):
             with rep.step("board", "Board %s" % r["board"]):
                 registry.move(plan.name, r["board"], h)
@@ -533,6 +549,25 @@ def make(recipe, h=None, progress=None):
         _undo(folder, made, rep)
         raise
     return plan
+
+
+def _copies(r, folder):
+    """``[(source, destination)]`` for the recipe's ``copy``: each file or
+    directory goes into the packet folder by its own name. Raises StartError
+    for a source that is missing or a destination that exists."""
+    out, seen = [], set()
+    for src in r.get("copy") or []:
+        if not os.path.exists(src):
+            raise StartError("copy: %s: no such file or directory" % src)
+        name = os.path.basename(src.rstrip(os.sep))
+        if not name or name == layout.DOT or name in seen:
+            raise StartError("copy: %s: cannot be copied in by that name" % src)
+        seen.add(name)
+        dst = os.path.join(folder, name)
+        if os.path.lexists(dst):
+            raise StartError("copy: %s exists already" % dst)
+        out.append((src, dst))
+    return out
 
 
 def _undo(folder, made, rep=None):
@@ -558,6 +593,8 @@ def from_values(starter, values, h=None):
             r[k] = vals[k]            # what you typed wins over what the starter suggests
     if vals.get("inputs"):
         r["inputs"] = (r.get("inputs") or []) + read_inputs(vals["inputs"])
+    if vals.get("copy"):
+        r["copy"] = vals["copy"]
     if vals.get("deliver"):
         r["deliver"] = {"do": vals["deliver"]}
         if vals.get("gate"):

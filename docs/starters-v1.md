@@ -28,6 +28,7 @@ A plain dict (JSON-able, so scripts can write one):
 | `clone` | `{url, ref?, branch?, share?[], tool?}`: clone `url` as the folder, check out `ref`, make and switch to `branch`; `tool` is `ivpm` or `git` (default: config `clone_tool`, else `ivpm`) |
 | `objective` | the first instruction (`prompt.md`); none: held for setup |
 | `inputs` | `[{name, text}]`: files put in the root's `state/` |
+| `copy` | `[path]`: files or directories copied into the packet folder by their own names (refused if one is missing or already there) |
 | `origin` | `{kind, url, title, ...}`: where it came from, kept in `project.toml [origin]` and shown on the dashboard |
 | `model`, `harness`, `extra` | as `wpk new` |
 | `hold` | true: held for setup even with an objective (look first, then hand off) |

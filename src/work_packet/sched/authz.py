@@ -15,7 +15,8 @@ import re
 from .. import registry
 
 _RX = re.compile(r"^[a-z][a-z0-9+.-]*:\S+$")
-ACTIONS = ("mode", "hold", "prio", "size", "next", "cancel", "grant")
+ACTIONS = ("mode", "hold", "prio", "size", "next", "cancel", "grant",
+           "agent-write")                # the console agent's read-write switch
 TRUSTED_SCHEMES = ("tailscale",)        # the Guard already checked them
 
 

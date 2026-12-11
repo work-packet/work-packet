@@ -165,8 +165,8 @@ def cmd_start(args) -> int:
                 print("         %-8s %s%s%s" % (f.key + "=", f.label, " (%s)" % f.placeholder
                                                     if f.placeholder else "",
                                                     ", required" if f.required else ""))
-        print("every starter: name= dir= board= objective= inputs=F,G deliver=push|draft-pr|pr "
-              "gate=CMD from= model= harness= hold=no")
+        print("every starter: name= dir= board= objective= inputs=F,G copy=F,G "
+              "deliver=push|draft-pr|pr gate=CMD from= model= harness= hold=no")
         for n, e in starters.broken().items():
             print("%s: did not load: %s" % (n, e))
         board = _here_board() or None

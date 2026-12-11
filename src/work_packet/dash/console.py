@@ -45,14 +45,18 @@ def scope_of(path):
 
 class Ctx:
     """What a command may use: ``home``, who is asking (``by``, ``principal``),
-    ``poke()`` for the runner after a change, and the conversations
-    (``agents``: ``dash.agent.Agents``; None without the agent). ``conv`` is
+    ``poke()`` for the runner after a change, the conversations
+    (``agents``: ``dash.agent.Agents``; None without the agent) and New
+    packet's jobs (``jobs``; None: no ``/start``). ``conv`` is
     the scope's current conversation, set by ``line``."""
 
-    def __init__(self, home=None, by=None, principal=None, poke=None, agents=None):
+    def __init__(self, home=None, by=None, principal=None, poke=None, agents=None,
+                 jobs=None, owner=True):
         self.home, self.by, self.principal = home, by, principal
+        self.owner = owner            # the board's owner (app.is_owner): /close, /rw
         self.poke = poke or (lambda: None)
         self.agents = agents
+        self.jobs = jobs              # dash.newjobs.CreateJobs: /start makes packets with it
         self.conv = None
 
     def entry(self, name):
@@ -371,6 +375,227 @@ def c_studio(args, scope, ctx):
             "lines": [], "href": href, "go": True}
 
 
+# --- what the dash's forms do (docs/console-actions-plan.md) ---------------------
+
+OPENS = ("ide-web", "ide-desktop", "studio")
+
+
+def c_start(args, scope, ctx):
+    """New packet from the console: a starter's fields as ``key=value``, made in
+    the background as the New packet page does; the card follows the job."""
+    from .. import starters
+    starter, vals, how, go = None, {}, None, False
+    it = iter(args)
+    for a in it:
+        if a == "--go":
+            go = True
+        elif a == "--open" or a.startswith("--open="):
+            how = a.partition("=")[2] or next(it, "")
+            if how not in OPENS:
+                raise Usage("--open: one of %s" % ", ".join(OPENS))
+        elif "=" in a and not a.startswith("="):
+            k, _, v = a.partition("=")
+            vals[k] = v
+        elif starter is None:
+            starter = a
+        else:
+            raise Usage("%s: give key=value" % a)
+    if starter is None:
+        raise Usage("/start <starter | template> key=value… [--open ide-web] (starters: %s)"
+                    % ", ".join(starters.names()))
+    if starter not in starters.names():       # a task template on the board, as New packet
+        from ..starters import template
+        try:
+            starter = template.starter_of(starter, vals.get("board") or None, ctx.home)
+        except (starters.StartError, registry.ConfigError) as ex:
+            raise Usage("no starter %s, and %s (starters: %s; `wpk template list`)"
+                        % (starter, ex, ", ".join(starters.names())))
+    if go and how:
+        raise Usage("--go hands it to the runner, --open to you: give one")
+    if ctx.jobs is None:
+        raise Usage("this board does not make packets from the console")
+    try:
+        r = starters.from_values(starter, vals, ctx.home)
+        r["hold"] = not go
+        if go and not (r.get("objective") or "").strip():
+            raise starters.StartError("--go needs objective=: it is what the runner is told")
+        lines = starters.preview(r, ctx.home)
+        folder = starters.folder_of(r, ctx.home)
+    except (starters.StartError, registry.ConfigError, ValueError, OSError) as ex:
+        raise Usage(str(ex))
+
+    def finish(plan):
+        if go:
+            ctx.poke()
+        url = "/p/%s" % urllib.parse.quote(plan.name)
+        return url + ("?" + urllib.parse.urlencode({"open": how}) if how else "")
+
+    cid = _conv(scope, ctx)["id"] if ctx.agents is not None else None
+    said = "/start " + " ".join(shlex.quote(a) for a in args)
+
+    def on_done(ev):
+        if cid is None:
+            return
+        if ev["ok"]:
+            out = {"ok": True, "cmd": "start", "href": ev["url"], "go": bool(how),
+                   "text": "made %s%s" % (ev["name"], ": opening it" if how else ""),
+                   "lines": [{"text": "in %s" % folder}]}
+        else:
+            out = {"ok": False, "cmd": "start", "href": "/new/job/%s/log" % ev["job"],
+                   "text": "%s was not made: %s" % (r["name"], ev.get("error")),
+                   "lines": [{"text": "its log: $WPK_HOME/runs/create/%s.jsonl" % ev["job"]}]}
+        ctx.agents.append(cid, {"k": "cmd", "line": said, "by": "wpk", "out": out,
+                                "job": ev["job"]})
+
+    try:
+        jid = ctx.jobs.start(r, folder, finish, ctx.home, on_done=on_done)
+    except ValueError as ex:
+        raise Usage(str(ex))
+    return {"ok": True, "cmd": "start", "href": "/new/job/%s/log" % jid, "job": jid,
+            "text": "making %s (job %s); a card follows when it is done" % (r["name"], jid),
+            "lines": [{"text": ln} for ln in lines]}
+
+
+def c_ide(args, scope, ctx):
+    """Open a packet in VS Code: its page with ``?open=``, which takes it from
+    the runner and opens it, as New packet's "open in VS Code" does."""
+    how, size, rest = "ide-web", None, []
+    for a in args:
+        if a == "--desktop":
+            how = "ide-desktop"
+        elif a.startswith("--size="):
+            size = a.partition("=")[2]
+        else:
+            rest.append(a)
+    if len(rest) > 1:
+        raise Usage("/ide [packet] [--desktop] [--size=NAME]")
+    e, wpid = resolve(rest[0] if rest else None, scope, ctx)
+    _writable(e)
+    q = {"open": how}
+    if size:
+        q["size"] = size
+    return {"ok": True, "cmd": "ide", "go": True, "lines": [],
+            "href": _href(e, wpid) + "?" + urllib.parse.urlencode(q),
+            "text": "opening %s in VS Code%s" % (
+                "%s/%s" % (e["name"], wpid) if wpid else e["name"],
+                " (%s)" % size if size else "")}
+
+
+def c_take(args, scope, ctx):
+    """Take a project from the runner to work on it yourself, as opening it does."""
+    from .. import actions
+    e, _ = resolve(args[0] if args else None, scope, ctx)
+    _writable(e)
+    return _out(actions.claim(e, ctx.by), "take", _href(e))
+
+
+def c_board(args, scope, ctx):
+    t, rest = _split_at(args)
+    if len(rest) != 1:
+        raise Usage("/board <board> [@project]")
+    e, _ = resolve(t, scope, ctx)
+    try:
+        was = registry.move(e["name"], rest[0], ctx.home)
+    except (registry.BoardError, OSError) as ex:
+        raise Usage(str(ex))
+    return {"ok": True, "cmd": "board", "href": _href(e), "lines": [],
+            "text": "%s is on %s already" % (e["name"], was) if was == rest[0] else
+            "moved %s from %s to %s" % (e["name"], was, rest[0])}
+
+
+def c_todo(args, scope, ctx):
+    """Capture a line into the Inbox, linked to the page's project."""
+    from .. import inbox
+    t, rest = _split_at(args)
+    board = None
+    for a in list(rest):
+        if a.startswith("--board="):
+            board = a.partition("=")[2] or None
+            rest.remove(a)
+    project = resolve(t, scope, ctx)[0]["name"] if t else scope.get("project")
+    try:
+        d = inbox.add(ctx.home or registry.home(), " ".join(rest), ctx.by, "console",
+                      project, board)
+    except ValueError as ex:
+        raise Usage(str(ex))
+    return {"ok": True, "cmd": "todo", "href": "/", "lines": [],
+            "text": "captured: %s" % d["text"][:60]}
+
+
+def _sched(what):
+    """/prio, /size, /hold, /next: the scheduler's controls, as on a packet's page."""
+    usage = {"prio": "[@target] <class | none>", "size": "[@target] <size | none>",
+             "hold": "[@project] [release | reason…]", "next": "[@packet] [off]"}[what]
+
+    def c(args, scope, ctx):
+        from ..sched import control
+        t, rest = _split_at(args)
+        e, wpid = resolve(t, scope, ctx)
+        _writable(e)
+        if what == "hold":
+            target = e["name"]
+            if rest == ["release"]:
+                out = control.release(target, ctx.principal, ctx.home)
+            else:
+                out = control.hold(target, ctx.principal, " ".join(rest) or None, ctx.home)
+        elif what == "next":
+            _need_packet(e, wpid, "next")
+            out = control.run_next(wpid, ctx.principal, ctx.home, rest != ["off"])
+        else:
+            if len(rest) != 1:
+                raise Usage("/%s %s" % (what, usage))
+            v = None if rest[0] in ("none", "-") else rest[0]
+            fn = control.set_prio if what == "prio" else control.set_size
+            out = fn(wpid or e["name"], v, ctx.principal, ctx.home)
+        if out.code == 0:
+            ctx.poke()
+        return _out(out, what, _href(e, wpid))
+    c.usage = usage
+    return c
+
+
+def c_close(args, scope, ctx):
+    """Take a project off the board; it stays in history and can be reopened. Deleting
+    its folder is on the Close page, which shows what would be lost."""
+    from .. import closeout
+    t, rest = _split_at(args)
+    e, _ = resolve(t, scope, ctx)
+    if "--delete" in rest:
+        return {"ok": True, "cmd": "close", "go": True, "lines": [],
+                "href": "/p/%s/close?delete=1" % urllib.parse.quote(e["name"]),
+                "text": "deleting a folder is on its Close page: opening it"}
+    if not ctx.owner:
+        raise Usage("only the board's owner can close it")
+    drop = "--drop" in rest
+    note = " ".join(a for a in rest if a != "--drop").strip() or None
+    try:
+        rec = closeout.close(e, by=ctx.by, drop=drop, note=note, h=ctx.home)
+    except closeout.CloseError as ex:
+        raise Usage(str(ex))
+    return {"ok": True, "cmd": "close", "lines": [],
+            "href": "/closed/%s" % urllib.parse.quote(rec["id"]),
+            "text": "closed %s: off the board, in history (/closed reopens it)" % e["name"]}
+
+
+def _access(on):
+    """/rw, /ro: whether the agent's proposals run at once (docs/console-actions-plan.md §3)."""
+    def fn(args, scope, ctx):
+        m = _conv(scope, ctx)
+        if on:
+            if not ctx.owner:
+                raise Usage("only the board's owner can make the agent read-write")
+            why = ctx.allowed("agent-write")
+            if why:
+                raise Usage(why)
+        ctx.conv = _agents(ctx).update(m["id"], access="rw" if on else "ro")
+        risky = ", ".join("/" + c.name for c in COMMANDS.values() if c.danger)
+        return {"ok": True, "cmd": "rw" if on else "ro", "access": ctx.conv["access"],
+                "lines": [],
+                "text": "read-write: what the agent proposes runs at once, except %s" % risky
+                if on else "read-only: what the agent proposes waits for Run"}
+    return fn
+
+
 # --- the conversation (C2) ----------------------------------------------------
 
 def _agents(ctx):
@@ -494,8 +719,12 @@ def c_packet(args, scope, ctx):
 
 
 class Cmd:
-    def __init__(self, name, fn, usage, help, changes):
+    """``changes``: it changes state; ``danger``: hard to take back, or speaks for
+    you, so it waits for a click even in read-write."""
+
+    def __init__(self, name, fn, usage, help, changes, danger=False):
         self.name, self.fn, self.usage, self.help, self.changes = name, fn, usage, help, changes
+        self.danger = danger
 
 
 COMMANDS = {c.name: c for c in [
@@ -510,15 +739,18 @@ COMMANDS = {c.name: c for c in [
     Cmd("resume", _pause_resume("resume"), "[target]",
         "resume a packet, or what was paused by hand in a project", True),
     Cmd("keep", c_keep, "[packet]", "take back a pause that has not happened yet", True),
-    Cmd("stop", c_stop, "[project]", "pause a project and end its running steps", True),
+    Cmd("stop", c_stop, "[project]", "pause a project and end its running steps", True,
+        danger=True),
     Cmd("note", c_note, "[@packet] [--wake] <text>", "leave a note for a packet's next step",
         True),
     Cmd("handoff", c_handoff, "[@packet] [note]", "hand a packet back to the runner", True),
-    Cmd("done", _mark("done"), "[@target] [note]", "mark a project (or packet) done", True),
-    Cmd("drop", _mark("drop"), "[@target] [note]", "drop a project (or packet)", True),
+    Cmd("done", _mark("done"), "[@target] [note]", "mark a project (or packet) done", True,
+        danger=True),
+    Cmd("drop", _mark("drop"), "[@target] [note]", "drop a project (or packet)", True,
+        danger=True),
     Cmd("reopen", _mark("reopen"), "[@target]", "open a project marked done again", True),
     Cmd("answer", c_answer, "[@packet] id=text … [-r] [-m note]",
-        "answer a packet's questions; -r takes the recommendations", True),
+        "answer a packet's questions; -r takes the recommendations", True, danger=True),
     Cmd("model", c_model, "[name]", "the agent's model for this conversation (e.g. haiku,"
         " sonnet, opus)", False),
     Cmd("new", c_new, "", "start a new conversation with the agent", False),
@@ -526,17 +758,42 @@ COMMANDS = {c.name: c for c in [
     Cmd("cancel", c_cancel, "", "stop the agent's reply", False),
     Cmd("packet", c_packet, "[instruction]", "draft a packet from this conversation and open"
         " it in Compose (or New packet) to edit", False),
+    Cmd("start", c_start, "<starter> key=value… [--open ide-web|ide-desktop|studio] [--go]",
+        "make a packet, as New packet does (`wpk start --list`: starters and fields;"
+        " copy=F,G copies files into its folder)", True),
+    Cmd("ide", c_ide, "[packet] [--desktop] [--size=NAME]",
+        "open a packet in VS Code (web unless --desktop); takes it from the runner", True),
+    Cmd("take", c_take, "[project]", "take a project from the runner to work on it yourself",
+        True),
+    Cmd("board", c_board, "<board> [@project]", "move a project to another board", True),
+    Cmd("todo", c_todo, "[@project] [--board=NAME] <text>", "capture a to-do into the Inbox",
+        True),
+    Cmd("prio", _sched("prio"), _sched("prio").usage, "the scheduler class of a project or"
+        " packet (none clears it)", True),
+    Cmd("size", _sched("size"), _sched("size").usage, "the job size of a project or packet"
+        " (none clears it)", True),
+    Cmd("hold", _sched("hold"), _sched("hold").usage, "hold a project: the scheduler starts"
+        " nothing in it (release lifts it)", True),
+    Cmd("next", _sched("next"), _sched("next").usage, "run a packet's next step first, once"
+        " (off takes it back)", True),
+    Cmd("close", c_close, "[@project] [--drop] [--delete] [note]", "take a project off the"
+        " board, into history; --delete opens its Close page", True, danger=True),
+    Cmd("rw", _access(True), "", "read-write: the agent's proposals run at once", False),
+    Cmd("ro", _access(False), "", "read-only: the agent's proposals wait for Run", False),
 ]}
 
-# The agent may propose these (C3); the first ones run at once, the rest wait for a click.
+# The agent may propose these (C3); the first ones run at once, the rest wait for a
+# click, unless the conversation is read-write (then all but the dangerous ones run).
 AUTO = ("show", "questions", "help")
-NOT_PROPOSED = ("model", "new", "sessions", "cancel")
+NOT_PROPOSED = ("model", "new", "sessions", "cancel", "rw", "ro")
 
 
-def proposed(text):
+def proposed(text, rw=False, max_actions=0):
     """The slash commands an agent's ``text`` proposes, one per line of its
-    own: ``[{i, at, line, auto}]``; ``at`` is the line's index in ``text``."""
-    out = []
+    own: ``[{i, at, line, auto}]``; ``at`` is the line's index in ``text``.
+    ``rw``: the ones not ``danger`` run at once too, the first ``max_actions``
+    of those that change state."""
+    out, acts = [], 0
     for at, raw in enumerate((text or "").split("\n")):
         ln = raw.strip().strip("`").strip()
         if ln.startswith("$ "):
@@ -549,14 +806,19 @@ def proposed(text):
             continue
         if not parts or parts[0] not in COMMANDS or parts[0] in NOT_PROPOSED:
             continue
-        out.append({"i": len(out), "at": at, "line": ln, "auto": parts[0] in AUTO})
+        c = COMMANDS[parts[0]]
+        auto = c.name in AUTO
+        if rw and not auto and not c.danger:
+            auto = not c.changes or acts < max_actions
+            acts += c.changes and auto
+        out.append({"i": len(out), "at": at, "line": ln, "auto": auto})
     return out
 
 
 def complete():
     """The command table for the drawer's completion and help."""
-    return [{"name": c.name, "usage": c.usage, "help": c.help, "changes": c.changes}
-            for c in COMMANDS.values()]
+    return [{"name": c.name, "usage": c.usage, "help": c.help, "changes": c.changes,
+             "danger": c.danger} for c in COMMANDS.values()]
 
 
 def line(text, scope, ctx, ref=None, decline=None):
@@ -579,9 +841,11 @@ def line(text, scope, ctx, ref=None, decline=None):
         return {"ok": False, "cmd": None, "text": "nothing to send", "lines": []}
     if not text.startswith("/"):
         m = _conv(scope, ctx)
+        rw, cap = m.get("access") == "rw", agent.config(ctx.home)["max_actions"]
         try:
             ctx.agents.ask(m["id"], text, ctx.by, agent.primer(scope, ctx, m),
-                           propose=proposed, auto=lambda ln: run(ln, scope, ctx))
+                           propose=lambda t: proposed(t, rw, cap),
+                           auto=lambda ln: run(ln, scope, ctx))
         except agent.Busy as ex:
             return {"ok": False, "cmd": None, "text": str(ex), "lines": [], "conv": m["id"]}
         return {"ok": True, "cmd": None, "asked": True, "text": "", "lines": [],

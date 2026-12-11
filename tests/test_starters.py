@@ -410,6 +410,28 @@ def test_new_packet_on_a_board(forge, tmp_path):
     assert got.status_code == 303 and registry.get("a2")["board"] == "solver"
 
 
+def test_copy_puts_files_in_the_packet_folder(forge, tmp_path):
+    src = tmp_path / "src"
+    (src / "notes").mkdir(parents=True)
+    (src / "build.py").write_text("print('deck')\n")
+    (src / "notes" / "a.md").write_text("# a\n")
+    r = starters.from_values("folder", {"name": "c1", "dir": str(tmp_path / "pk"),
+                                        "copy": "%s, %s" % (src / "build.py", src / "notes")})
+    assert r["copy"] == [str(src / "build.py"), str(src / "notes")]
+    assert any(ln.startswith("copy %s to " % (src / "build.py")) for ln in starters.preview(r))
+    starters.make(r)
+    folder = starters.folder_of(r)
+    assert open(os.path.join(folder, "build.py")).read() == "print('deck')\n"
+    assert os.path.isfile(os.path.join(folder, "notes", "a.md"))
+    with pytest.raises(starters.StartError, match="no such file"):
+        starters.preview(starters.from_values("folder", {
+            "name": "c2", "dir": str(tmp_path / "pk"), "copy": str(src / "gone")}))
+    with pytest.raises(starters.StartError, match="cannot be copied in"):
+        starters.preview(starters.from_values("folder", {
+            "name": "c3", "dir": str(tmp_path / "pk"),
+            "copy": "%s,%s" % (src / "build.py", tmp_path / "pk" / "c1" / "build.py")}))
+
+
 FAKE_IVPM = r"""#!%(python)s
 # Stand-in for ivpm. `update` records the branch it ran on, then fills packages/;
 # `clone` records its arguments, clones and checks out as ivpm does, prints the

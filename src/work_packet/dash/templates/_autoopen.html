@@ -4,7 +4,8 @@
 <form class="act panel row" id="autoopen" method="post" action="{{ '/p/' ~ (e.name|urlencode) ~ '/' ~ wpid ~ '/studio/open' if autoopen == 'studio' else '/p/' ~ (e.name|urlencode) ~ '/ide' }}" style="margin-bottom:12px">
   <input type="hidden" name="csrf" value="{{ csrf or '' }}">
   {% if autoopen != "studio" %}<input type="hidden" name="wpid" value="{{ wpid }}">
-  <input type="hidden" name="go" value="{{ 'web' if autoopen == 'ide-web' else 'desktop' }}">{% endif %}
+  <input type="hidden" name="go" value="{{ 'web' if autoopen == 'ide-web' else 'desktop' }}">
+  {% if autosize %}<input type="hidden" name="size" value="{{ autosize }}">{% endif %}{% endif %}
   <span>Opening it {{ "in the studio" if autoopen == "studio" else "in VS Code" ~ (" (in the browser)" if autoopen == "ide-web" else "") }}…</span>
   <button class="go primary">Open it</button>
 </form>

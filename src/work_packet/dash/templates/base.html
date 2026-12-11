@@ -229,8 +229,10 @@ td.path { font-family: ui-monospace, monospace; font-size: 12px; word-break: bre
 #console .con-bar button { background: none; border: 0; color: inherit; cursor: pointer; }
 #console .con-bar .con-close { margin-left: auto; }
 #console .con-bar .con-state { color: var(--running); }
-#console .con-bar .con-model { border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; }
-#console .con-bar .con-model:empty { display: none; }
+#console .con-bar .con-model { border: 1px solid var(--line); border-radius: 8px; padding: 0 4px;
+  background: none; color: inherit; font: inherit; }
+#console .con-bar .con-access { border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; }
+#console .con-bar .con-access.rw { color: var(--running); border-color: var(--running); }
 #console .con-bar .con-stop { color: var(--FAILED); text-decoration: underline; }
 #console .con-out { overflow-y: auto; padding: 6px 16px; flex: 1;
   font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -296,7 +298,7 @@ body.con-open main { padding-bottom: 46vh; }
 <main id="main">{% if sched_mode %}<div class="modebar" role="status"><strong>Pool {{ "halted" if sched_mode.mode == "drain" else "stopped" }}</strong>{% if sched_mode.by %} by {{ sched_mode.by }}{% endif %}{% if sched_mode.at %} at {{ sched_mode.at }}{% endif %}{% if sched_mode.reason %}: {{ sched_mode.reason }}{% endif %}. No new agent step starts. <a href="/sched">Scheduler</a></div>{% endif %}{% if flash %}<div class="flash {{ 'ok' if flash_ok else 'bad' }}">{{ flash }}</div>{% endif %}{% block main %}{% endblock %}</main>
 {% if not frame %}
 <section id="console" hidden data-csrf="{{ csrf or '' }}" aria-label="Console">
-  <div class="con-bar"><span>console · ask anything, or /help for commands · the page sets the target</span><span class="con-model" title="The agent's model: /model changes it"></span><span class="con-state" aria-live="polite"></span><button type="button" class="con-stop" hidden title="Stop the agent's reply (/cancel)">stop</button><button type="button" class="con-close" data-console title="Close (Esc)">close</button></div>
+  <div class="con-bar"><span>console · ask anything, or /help for commands · the page sets the target</span><select class="con-model" hidden title="The agent's model for this conversation (/model)"></select><button type="button" class="con-access" hidden title="Read-only: the agent's proposals wait for Run. Read-write: they run at once, except the ones that need a click (/ro, /rw)"></button><span class="con-state" aria-live="polite"></span><button type="button" class="con-stop" hidden title="Stop the agent's reply (/cancel)">stop</button><button type="button" class="con-close" data-console title="Close (Esc)">close</button></div>
   <div class="con-out" aria-live="polite"></div>
   <input type="text" autocomplete="off" spellcheck="false" placeholder="Ask about this page, or /show, /pause, /note …  (Tab completes, ↑ history)" aria-label="Console command">
 </section>
