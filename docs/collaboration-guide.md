@@ -669,6 +669,8 @@ is removed. You can also edit the file yourself.
 | `[focus] time` | `"08:30"` | When the morning brief is written (weekdays) |
 | `[focus] weekends` | `false` | Write it on weekends too |
 | `[focus] off` | `false` | No morning brief (you can still build it by hand) |
+| `[focus] budget_usd` | `1.0` | The most the model's brief may spend |
+| `[focus] effort` | `"low"` | The model's thinking effort (`low` ... `max`); higher can run past the 300 s limit |
 | `[focus] review` | `true` | Write the weekly review |
 | `[focus] review_day` | `"fri"` | The day it is written (`mon` ... `sun`) |
 | `[focus] review_time` | `"16:00"` | After this time that day |

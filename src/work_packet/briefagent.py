@@ -27,7 +27,8 @@ import time
 from . import fsutil
 
 MODEL = "sonnet"
-BUDGET_USD = 0.5
+BUDGET_USD = 1.0
+EFFORT = "low"               # unbounded thinking ran past TIMEOUT_S and the budget
 TIMEOUT_S = 300
 MAX_SESSIONS = 40            # newest first
 MAX_REPOS = 40
@@ -64,6 +65,7 @@ def config(home):
         f = {}
     return {"agent": f.get("agent", True), "model": f.get("model") or MODEL,
             "budget_usd": float(f.get("budget_usd") or BUDGET_USD),
+            "effort": f.get("effort") or EFFORT,
             "sessions": f.get("sessions")}
 
 
@@ -351,11 +353,11 @@ def gather(home, since, now, cards=None, cfg=None, claude_dir=None):
 
 # --- the model -------------------------------------------------------------------------
 
-def ask(prompt, home=None, model=MODEL, budget=BUDGET_USD, timeout=TIMEOUT_S):
+def ask(prompt, home=None, model=MODEL, budget=BUDGET_USD, timeout=TIMEOUT_S, effort=EFFORT):
     """One model call with no tools: ``(text, cost, error or None)``."""
     from . import scribe
     return scribe.call_model(prompt, home, budget=budget, timeout=timeout, model=model,
-                             purpose="brief")
+                             purpose="brief", effort=effort)
 
 
 def parse(text):
@@ -450,7 +452,8 @@ def write(home, bundle, cfg=None, ask_fn=None):
     with open(PROMPTS) as fp:
         prompt = fp.read() + json.dumps(bundle, indent=1, default=str) + "\n"
     fn = ask_fn or ask
-    got = fn(prompt, home=home, model=cfg["model"], budget=cfg["budget_usd"])
+    got = fn(prompt, home=home, model=cfg["model"], budget=cfg["budget_usd"],
+             effort=cfg["effort"])
     text, cost = got[:2]
     if not text:
         return None, cost, (got[2] if len(got) > 2 else None) or "the model did not answer"

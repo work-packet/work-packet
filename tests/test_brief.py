@@ -244,10 +244,11 @@ def test_git_state(tmp_path):
 def test_agent_config():
     from work_packet import schema
     bad = [p.field for p in schema.validate_config(
-        {"focus": {"agent": "yes", "model": "", "budget_usd": 0}}) if p.level == "error"]
-    assert bad == ["focus.model", "focus.budget_usd", "focus.agent"]
-    assert schema.validate_config({"focus": {"agent": False, "model": "opus",
-                                             "budget_usd": 1, "sessions": True}}) == []
+        {"focus": {"agent": "yes", "model": "", "budget_usd": 0, "effort": "lots"}})
+        if p.level == "error"]
+    assert bad == ["focus.model", "focus.budget_usd", "focus.effort", "focus.agent"]
+    assert schema.validate_config({"focus": {"agent": False, "model": "opus", "budget_usd": 1,
+                                             "effort": "medium", "sessions": True}}) == []
 
 
 def test_answer_and_close_out_from_the_brief_page(fake, monkeypatch):

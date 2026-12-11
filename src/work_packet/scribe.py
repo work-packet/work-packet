@@ -181,8 +181,9 @@ def ask_model(prompt, home=None, budget=BUDGET_USD, timeout=TIMEOUT_S, model=Non
 
 
 def call_model(prompt, home=None, budget=BUDGET_USD, timeout=TIMEOUT_S, model=None,
-               purpose="status", **facts):
+               purpose="status", effort=None, **facts):
     """``ask_model`` that also says why it failed: ``(text, cost, error or None)``.
+    ``effort``: claude's ``--effort`` (``low`` ... ``max``), else its default.
     The child gets ``[harnesses.claude] env`` and ``env_file``, as a step does, then
     the launch hooks (``facts``: ``wpid``, ``project_dir``). Its session id goes in
     the token ledger first, with ``purpose``, so its tokens count as wpk's own
@@ -196,6 +197,8 @@ def call_model(prompt, home=None, budget=BUDGET_USD, timeout=TIMEOUT_S, model=No
                   model or agentmod.config(home)["model"], "--session-id", sid,
                   "--tools", "", "--strict-mcp-config", "--setting-sources", "",
                   "--disable-slash-commands", "--max-budget-usd", str(budget)]
+    if effort:
+        argv += ["--effort", effort]
     env = dict(os.environ)
     env.pop("CLAUDECODE", None)
     for k in ("WPK_WPID", "WPK_PROJECT", "WPK_IDE_LAUNCH"):     # not one of the packet's sessions
@@ -218,8 +221,11 @@ def call_model(prompt, home=None, budget=BUDGET_USD, timeout=TIMEOUT_S, model=No
         out = {}
     text = (out.get("result") or "").strip()
     cost = float(out.get("total_cost_usd") or 0.0)
+    if out.get("subtype") == "error_max_budget_usd":
+        return "", cost, "claude went over its $%.2f budget (spent $%.2f)" % (float(budget), cost)
     if p.returncode or out.get("is_error") or not text:
-        why = text if out.get("is_error") and text else (
+        errs = out.get("errors") if isinstance(out.get("errors"), list) else []
+        why = text if out.get("is_error") and text else "; ".join(map(str, errs)) or (
             p.stderr.strip().splitlines() or p.stdout.strip().splitlines() or [""])[-1]
         return "", cost, "claude exited %d%s" % (p.returncode, ": " + why[:300] if why else "")
     return text, cost, None

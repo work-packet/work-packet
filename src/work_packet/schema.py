@@ -1089,12 +1089,14 @@ def _validate_focus(d):
     if not isinstance(t, dict):
         return [_err("focus", "must be a table")]
     out = _unknown(t, ("time", "weekends", "off", "review", "review_day", "review_time",
-                       "agent", "model", "budget_usd", "sessions"), "focus")
+                       "agent", "model", "budget_usd", "effort", "sessions"), "focus")
     if "model" in t and not (isinstance(t["model"], str) and t["model"].strip()):
         out.append(_err("focus.model", "must be a model name"))
     if "budget_usd" in t and (isinstance(t["budget_usd"], bool) or not isinstance(
             t["budget_usd"], (int, float)) or t["budget_usd"] <= 0):
         out.append(_err("focus.budget_usd", "must be a number above 0"))
+    if "effort" in t and t["effort"] not in ("low", "medium", "high", "xhigh", "max"):
+        out.append(_err("focus.effort", "must be low, medium, high, xhigh or max"))
     for k in ("time", "review_time"):
         if k in t and not (isinstance(t[k], str) and re.match(r"^\d{1,2}:\d{2}$", t[k])):
             out.append(_err("focus." + k, "must be HH:MM"))

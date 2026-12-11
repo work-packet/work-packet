@@ -10,6 +10,11 @@ from work_packet import brief, briefagent, registry, scribe
 FAKE = r'''
 import json, os, sys
 sys.stdin.read()
+if "--effort" in sys.argv:                        # the brief's run: thinks too long
+    print(json.dumps({"is_error": True, "subtype": "error_max_budget_usd",
+                      "errors": ["Reached maximum budget ($1)"], "total_cost_usd": 1.07,
+                      "effort": sys.argv[sys.argv.index("--effort") + 1]}))
+    sys.exit(1)
 if os.environ.get("ACME_SETTING") != "plain":     # a gateway that wants the setting
     print(json.dumps({"is_error": True, "result": "Invalid API key: set ACME_SETTING",
                       "total_cost_usd": 0}))
@@ -48,6 +53,13 @@ def test_a_failed_model_call_says_why(tmp_path, fake, monkeypatch):
     assert text == "" and err == "claude exited 1: Invalid API key: set ACME_SETTING"
     monkeypatch.setenv("WPK_CLAUDE", "/nonexistent/claude")
     assert scribe.call_model("hi", h)[2].startswith("claude could not start")
+
+
+def test_a_model_call_over_budget_says_so(tmp_path, fake, monkeypatch):
+    h = _fake(tmp_path, monkeypatch)
+    text, cost, err = scribe.call_model("hi", h, budget=1.0, effort="low")
+    assert text == "" and cost == 1.07
+    assert err == "claude went over its $1.00 budget (spent $1.07)"
 
 
 def test_the_brief_shows_why_the_model_failed(tmp_path, fake, monkeypatch):
