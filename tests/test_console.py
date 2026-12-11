@@ -169,6 +169,32 @@ def test_ask_the_agent_in_the_project_dir(tmp_path, fake):
         os.environ.pop("WPK_FAKE_ARGV", None)
 
 
+def test_a_session_claude_deleted_starts_afresh(tmp_path, fake, monkeypatch):
+    import json
+    import os
+    e, pkt = _new("a")
+    argv = tmp_path / "argv.jsonl"
+    monkeypatch.setenv("WPK_FAKE_ARGV", str(argv))
+    c, ag = _agent_client(tmp_path, fake)
+    fake("console", "lost")
+    cid = _run(c, "why is it stuck?", "/p/a/" + pkt.wpid)["conv"]
+    ag.wait(cid)
+    old = ag.get(cid)["session"]
+    _run(c, "and now?", "/p/a/" + pkt.wpid)
+    ag.wait(cid)
+    first, lost, again = [json.loads(ln) for ln in argv.read_text().splitlines()]
+    assert lost[lost.index("--resume") + 1] == old
+    new = again[again.index("--session-id") + 1]
+    assert new != old and ag.get(cid)["session"] == new and ag.get(cid)["started"]
+    assert "--resume" not in again
+    primer = open(os.path.join(ag.root(), cid, "primer.md")).read()
+    assert "Earlier in this conversation" in primer and "Person: why is it stuck?" in primer
+    assert "and now?" not in primer.split("Earlier in this conversation")[1]
+    assert [x["ok"] for x in _events(ag, cid, "end")] == [True, True]
+    assert "has expired" in _events(ag, cid, "note")[0]["text"]
+    assert len(_events(ag, cid, "ask")) == 2
+
+
 def test_conversations_per_scope(tmp_path, fake):
     e, pkt = _new("a")
     c, ag = _agent_client(tmp_path, fake)

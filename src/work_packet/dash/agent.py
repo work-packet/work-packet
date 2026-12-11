@@ -53,6 +53,9 @@ ALLOWED = ("Read", "Grep", "Glob", "Bash(ls *)", "Bash(ls)") + tuple(
 GUIDE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                      "prompts", "console.md")
 KILL_AFTER_S = 5
+EARLIER = 12                 # exchanges carried into a new session when the old one is gone
+EARLIER_CHARS = 1500
+LOST = "No conversation found with session ID"
 
 
 # The studio agent's tools, whatever the project allows besides (P0.3).
@@ -241,6 +244,18 @@ class Agents:
             self.append(cid, {"k": "ask", "text": text, "by": by})
             if not meta.get("title"):
                 meta = self.update(cid, title=text.strip().splitlines()[0][:80])
+        except Exception as ex:                       # noqa: BLE001: tell the drawer
+            with self.lock:
+                self.running.pop(cid, None)
+            self.append(cid, {"k": "end", "ok": False, "cost": 0.0,
+                              "error": "could not start the agent: %s" % ex})
+            return
+        self._launch(cid, meta, text, propose, auto)
+
+    def _launch(self, cid, meta, text, propose, auto):
+        """Start the agent for ``text``; ``self.running[cid]`` is held already."""
+        try:
+            d = self._dir(cid)
             argv = self.command(meta, os.path.join(d, "primer.md"))
             env = dict(os.environ, WPK_HOME=self.home, WPK_CONSOLE=cid,
                        PATH=os.path.dirname(sys.executable) + os.pathsep
@@ -268,7 +283,8 @@ class Agents:
         with self.lock:
             self.running[cid] = p
         self.publish(cid, {"k": "busy", "on": True})
-        t = threading.Thread(target=self._reply, args=(cid, p, text, propose, auto),
+        t = threading.Thread(target=self._reply,
+                             args=(cid, p, text, propose, auto, bool(meta.get("started"))),
                              daemon=True, name="console-" + cid)
         self.threads[cid] = t
         t.start()
@@ -337,7 +353,7 @@ class Agents:
                 self.append(cid, {"k": "cmd", "line": pr["line"], "by": "agent", "out": out,
                                   "ref": "%s:%d" % (ev["id"], pr["i"]), "auto": True})
 
-    def _reply(self, cid, p, text, propose=None, auto=None):
+    def _reply(self, cid, p, text, propose=None, auto=None, resumed=False):
         timer = threading.Timer(self.timeout_s, self._kill, args=(p, "timed out"))
         timer.daemon = True
         timer.start()
@@ -371,7 +387,9 @@ class Agents:
                         end.update(ok=not ev.get("is_error"),
                                    cost=float(ev.get("total_cost_usd") or 0.0))
                         if ev.get("is_error"):
-                            end["error"] = ev.get("result") or ev.get("subtype") or "error"
+                            errs = ev.get("errors") if isinstance(ev.get("errors"), list) else []
+                            end["error"] = (ev.get("result") or "; ".join(map(str, errs))
+                                            or ev.get("subtype") or "error")
             code = p.wait()
         finally:
             timer.cancel()
@@ -381,6 +399,9 @@ class Agents:
             end.update(ok=False, error="the agent exited with %d" % code)
         elif code != 0 and "error" not in end:
             end["error"] = "the agent exited with %d (stderr.log has more)" % code
+        if resumed and not started and LOST in (end.get("error") or ""):
+            self._fresh(cid, text, propose, auto)
+            return
         with self.lock:
             m = self.get(cid)
             if m is not None:
@@ -392,6 +413,24 @@ class Agents:
             self.threads.pop(cid, None)
         self.append(cid, end)
         self.publish(cid, {"k": "busy", "on": False})
+
+    def _fresh(self, cid, text, propose, auto):
+        """Claude has deleted the session (after ``cleanupPeriodDays``, 30 by
+        default): ask again in a new one, primed with the earlier exchange."""
+        earlier = [x for x in self.transcript(cid) if x.get("k") in ("ask", "say")][:-1]
+        lines = []
+        for x in earlier[-EARLIER:]:
+            lines.append("%s: %s" % ("Person" if x["k"] == "ask" else "You",
+                                     " ".join(x.get("text", "").split())[:EARLIER_CHARS]))
+        if lines:
+            with open(os.path.join(self._dir(cid), "primer.md"), "a") as fp:
+                fp.write("\n\n## Earlier in this conversation\n\nThe session that held it "
+                         "has expired; this is the board's copy (clipped).\n\n"
+                         + "\n\n".join(lines) + "\n")
+        meta = self.update(cid, session=str(uuid.uuid4()), started=False)
+        self.append(cid, {"k": "note", "text": "· the earlier session has expired; "
+                                               "asking again in a new one"})
+        self._launch(cid, meta, text, propose, auto)
 
     def _kill(self, p, why):
         p.wpk_why = why
@@ -418,9 +457,12 @@ class Agents:
 
     def wait(self, cid, timeout=30):
         """Until the reply that is running ends (for tests and shutdown)."""
+        end = time.time() + timeout
         t = self.threads.get(cid)
-        if t is not None:
-            t.join(timeout)
+        while t is not None and time.time() < end:
+            t.join(max(0.0, end - time.time()))
+            nxt = self.threads.get(cid)       # a lost session asks again in a new thread
+            t = nxt if nxt is not t else None
 
     def shutdown(self):
         with self.lock:

@@ -21,6 +21,7 @@ Runs the behaviour named by ``WPK_FAKE_BEHAVIOR`` (a module in
   limit-text   the same without the event: the reset time is only in the text
   limit-bare   a 429 result "Rate limit exceeded", no reset time anywhere
   limit-passed a rejected event, but the run still finishes normally
+  lost         on --resume: claude has deleted that session (no init event)
   auth         the login expired: a result "Failed to authenticate: OAuth session
                expired and could not be refreshed" and exit 1 (pssc-debug step 399)
   session-hook append a ``session-start`` to the journal mid-step, as your own
@@ -80,6 +81,11 @@ def main():
             fp.write(json.dumps(sys.argv[1:]) + "\n")
     prompt = sys.stdin.read()
     fault = os.environ.get("WPK_FAKE_FAULT", "")
+    if fault == "lost" and args.resume:
+        emit({"type": "result", "subtype": "error_during_execution", "is_error": True,
+              "num_turns": 0, "session_id": args.resume, "total_cost_usd": 0,
+              "errors": ["No conversation found with session ID: %s" % args.resume]})
+        return 1
     emit({"type": "system", "subtype": "init", "session_id": args.session_id,
           "model": args.model, "cwd": os.getcwd(), "apiKeySource": "none"})
     if fault == "crash":
