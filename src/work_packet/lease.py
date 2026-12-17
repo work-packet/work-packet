@@ -39,6 +39,13 @@ def is_stale(lease, now=None):
     return False
 
 
+def batch_job(environ=None):
+    """The SLURM or LSF job this process runs in, if any: kept in the lease, so
+    wpkd frees a lease only when the job that ended is the one holding it."""
+    environ = os.environ if environ is None else environ
+    return environ.get("SLURM_JOB_ID") or environ.get("LSB_JOBID") or None
+
+
 def read(path):
     """The parsed lease, {} if it is unreadable, or None if there is none."""
     try:
@@ -64,9 +71,13 @@ class Lease:
         self._thread = None
 
     def _record(self):
-        return {"host": socket.gethostname(), "pid": os.getpid(), "step": self.step,
-                "attempt": self.attempt,
-                "expires": schema.format_timestamp(clock.now() + timedelta(seconds=self.ttl_s))}
+        out = {"host": socket.gethostname(), "pid": os.getpid(), "step": self.step,
+               "attempt": self.attempt,
+               "expires": schema.format_timestamp(clock.now() + timedelta(seconds=self.ttl_s))}
+        job = batch_job()
+        if job:
+            out["job"] = job
+        return out
 
     def acquire(self):
         """Create the lease, breaking a stale one. Raises LeaseHeld."""

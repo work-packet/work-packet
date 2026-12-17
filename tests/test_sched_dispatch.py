@@ -417,3 +417,82 @@ def test_ide_jobs_alone_do_not_poll_at_the_step_rate(home, fakelocal):
     rec.kind = "step"
     jobs.save(rec, home)
     assert d.wait_s(60.0) == fakelocal.poll_s
+
+
+def _unlisted(fakelocal, refs):
+    """Make ``refs`` unknown to the fake batch system, as bjobs is just after a bsub."""
+    from work_packet.sched.backends import unknown
+    poll = fakelocal.poll
+    fakelocal.poll = lambda rs: {r: unknown() if r in refs else s for r, s in poll(rs).items()}
+
+
+def test_job_not_listed_just_after_submit_is_not_lost(home, fakelocal):
+    from datetime import timedelta
+    from work_packet import clock
+    _, root = new("demo")
+    t = [clock.now()]
+    d = Dispatcher(backend=fakelocal, now=lambda: t[0])
+    _, subs = d.pass_once()
+    ref = subs[0].ref
+    hidden = {ref}
+    _unlisted(fakelocal, hidden)
+    t[0] += timedelta(seconds=60)
+    assert d.pass_once()[1] == []                       # held: no second job
+    assert [r.ref for r in jobs.all(home)] == [ref] and not evs(home, "lost")
+    assert fakelocal.cancelled == [] and not os.path.exists(
+        os.path.join(home, "sched", "lost", root.wpid + ".json"))
+    hidden.clear()                                      # it shows up: carries on as usual
+    fakelocal.start(ref)
+    d.pass_once()
+    assert jobs.all(home)[0].state == "RUNNING"
+
+
+def test_job_not_listed_after_the_grace_is_cancelled_and_lost(home, fakelocal):
+    from datetime import timedelta
+    from work_packet import clock
+    new("demo")
+    t = [clock.now()]
+    d = Dispatcher(backend=fakelocal, now=lambda: t[0])
+    _, subs = d.pass_once()
+    ref = subs[0].ref
+    _unlisted(fakelocal, {ref})
+    t[0] += timedelta(seconds=119)
+    d.pass_once()
+    assert not evs(home, "lost")
+    t[0] += timedelta(seconds=2)
+    _, subs = d.pass_once()
+    assert (ref, True) in fakelocal.cancelled           # never an orphan if it turns up
+    assert evs(home, "lost")[0]["why"] == "unknown to the batch system"
+    assert subs and subs[0].lost == "unknown to the batch system"   # retried, uncounted
+
+
+def test_unknown_grace_zero_loses_at_once(home, fakelocal):
+    write_config(home, {"sched": {"unknown_grace": "0"}})
+    new("demo")
+    d = Dispatcher(backend=fakelocal)
+    _, subs = d.pass_once()
+    ref = subs[0].ref
+    _unlisted(fakelocal, {ref})
+    d.pass_once()
+    assert (ref, True) in fakelocal.cancelled
+    assert evs(home, "lost")[0]["why"] == "unknown to the batch system"
+
+
+def test_a_running_job_that_vanishes_is_lost_at_once(home, fakelocal):
+    new("demo")
+    d = Dispatcher(backend=fakelocal)
+    _, subs = d.pass_once()
+    fakelocal.start(subs[0].ref)
+    d.pass_once()
+    _unlisted(fakelocal, {subs[0].ref})
+    d.pass_once()
+    assert evs(home, "lost")
+
+
+def test_unknown_grace_is_checked():
+    from work_packet import schema
+    def errs(v):
+        return [e for e in schema.validate_config({"sched": {"unknown_grace": v}})
+                if "unknown_grace" in str(e)]
+    assert errs("2m") == [] and errs("0") == []
+    assert errs("soon")

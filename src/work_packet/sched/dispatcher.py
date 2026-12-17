@@ -160,6 +160,7 @@ class Dispatcher:
             return []
         out = []
         max_pending = schema.parse_duration(cfg.get("max_pending", "30m"))
+        grace = unknown_grace(cfg)
         for r in recs:
             if not r.ref:               # wpkd died between the record and the submit
                 if r.id not in self.mine or self._age(r.submitted, now) > 60:
@@ -188,6 +189,16 @@ class Dispatcher:
                 if r.cancel and self._age(r.cancel, now) >= KILL_AFTER_S:
                     self.backend.cancel(r.ref, hard=True)
             else:
+                if st.unknown and r.state != RUNNING:
+                    # Not listed yet: LSF and SLURM can lag a submit (§5.5). Held
+                    # until the grace runs out, then cancelled in case it turns up
+                    # later, so it never runs as an orphan beside its replacement.
+                    if grace and self._age(r.submitted, now) < grace:
+                        continue
+                    try:
+                        self.backend.cancel(r.ref, hard=True)
+                    except BackendError as e:
+                        log.warning("cannot cancel unlisted job %s: %s", r.ref, e)
                 ran = self._ended(r, st, now)
                 if ran is not None:
                     out.append(ran)
@@ -229,7 +240,7 @@ class Dispatcher:
             events.append("lost", h=self.h, job=r.id, project=r.project, wpid=r.wpid,
                           step=r.step, size=r.size, why=why)
         if r.kind == "step" and self.backend.name != "local":
-            self._free_lease(r)
+            self._free_lease(r, st)
         started = r.started or st.started
         wall = None
         try:                  # the batch system's own clock when it says, else ours
@@ -319,17 +330,25 @@ class Dispatcher:
                       code=code, n=n, why=msg, failed=got.code == executor.OK or None)
         log.warning("%s %s: %s (%s)", r.project, r.wpid[:8], why, got.msg)
 
-    def _free_lease(self, r):
+    def _free_lease(self, r, st):
         """A step's job has ended, but its lease names another host, where the
         PID cannot be checked: the batch system says that process is gone, so the
-        lease is (Q4.3: live until its expiry or the job's end, whichever is first)."""
+        lease is (Q4.3: live until its expiry or the job's end, whichever is first).
+        Not if this job never held it: a duplicate job for the same step (a
+        resubmit, a lost requeue, a hand submit) finds the live step's lease and
+        exits LEASED; the lease is still the other job's."""
         import socket
         from .. import journal, lease
+        from ..executor import LEASED
+        if st.code == LEASED:
+            return
         pkt = Packet(r.path)
         held = lease.read(pkt.lease_path)
         if not held or held.get("host") == socket.gethostname() or \
                 (r.step is not None and held.get("step") != r.step):
             return
+        if held.get("job") and r.ref and str(held["job"]) != str(r.ref):
+            return                      # the lease names its batch job, and it is not this one
         try:
             os.unlink(pkt.lease_path)
         except OSError:
@@ -670,6 +689,14 @@ class Dispatcher:
             self.reap()
             time.sleep(0.05)
         self.reap()
+
+
+def unknown_grace(cfg):
+    """``[sched] unknown_grace`` in seconds; 0: none."""
+    v = cfg.get("unknown_grace", "2m")
+    if v in ("0", 0, "", None):
+        return 0
+    return schema.parse_duration(v)
 
 
 def home_id(h):

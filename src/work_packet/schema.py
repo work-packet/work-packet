@@ -143,6 +143,7 @@ SCHED_DEFAULTS = {                    # docs/scheduler.md §10
     "backfill_for": "10m",
     "age_after": "4h",
     "max_pending": "30m",
+    "unknown_grace": "2m",             # a just-submitted job the batch system does not list yet
     "poll": "",                        # empty: the backend's own (local 1s, batch 15s)
     "tz": "",
     "start_mode": "run",               # run | drain: when control.toml is missing
@@ -825,6 +826,11 @@ def validate_sched(t):
                 parse_duration(t[k])
             except ValueError as e:
                 out.append(_err("sched." + k, str(e)))
+    if "unknown_grace" in t and t["unknown_grace"] not in ("0", 0):
+        try:
+            parse_duration(t["unknown_grace"])
+        except ValueError as e:
+            out.append(_err("sched.unknown_grace", str(e) + ' (or "0": none)'))
     if t.get("poll", ""):
         try:
             parse_duration(t["poll"])

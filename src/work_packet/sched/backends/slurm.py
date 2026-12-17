@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from ... import schema
-from . import DONE, LOST, PENDING, RUNNING, Backend, BackendError, JobState
+from . import DONE, LOST, PENDING, RUNNING, Backend, BackendError, JobState, unknown
 
 TIMEOUT_S = 30                  # a command slower than this counts as the controller down
 MARGIN_S = 300                  # run limit beyond the step timeout: the step ends itself first
@@ -173,8 +173,7 @@ class Slurm(Backend):
             acct = self._acct(gone)
             for r in gone:
                 f = acct.get(r)
-                out[r] = self._ended(f) if f else JobState(
-                    LOST, reason="unknown to the batch system", counted=False)
+                out[r] = self._ended(f) if f else unknown()
         return out
 
     @staticmethod

@@ -125,7 +125,7 @@ def test_bjobs_missing_job_is_lost(tmp_path, monkeypatch):
     monkeypatch.setenv("WPK_FAKEBATCH_DIR", str(tmp_path))
     b = Lsf(cfg(bin=os.path.join(os.path.dirname(os.path.abspath(__file__)), "fakebatch")))
     st = b.poll(["4242"])["4242"]
-    assert st.state == LOST and st.reason == "unknown to the batch system"
+    assert st.state == LOST and st.reason == "unknown to the batch system" and st.unknown
     assert sys.executable
 
 

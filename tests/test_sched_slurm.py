@@ -166,6 +166,47 @@ def test_low_cpu_flag(home):
     assert ch["low_cpu"][0]["job"] == "j1"
 
 
+def test_job_that_found_the_lease_held_leaves_it(home):
+    from work_packet.sched.backends import JobState
+    _, root = new("demo")
+    with open(root.lease_path, "w") as fp:
+        json.dump({"host": "node17", "pid": 4242, "step": 1, "attempt": 1,
+                   "expires": "2999-01-01T00:00:00Z"}, fp)
+    rec = jobs.JobRecord(id="j3", backend="slurm", kind="step", project="demo", wpid=root.wpid,
+                         path=root.path, by="wpkd", step=1, ref="10")
+    d = Dispatcher()
+    d._free_lease(rec, JobState(DONE, code=executor.LEASED))   # a duplicate: never held it
+    assert os.path.exists(root.lease_path)
+    d._free_lease(rec, JobState(DONE, code=1))
+    assert not os.path.exists(root.lease_path)
+
+
+def test_a_lease_naming_another_job_is_left(home):
+    from work_packet.sched.backends import JobState
+    _, root = new("demo")
+    held = {"host": "node17", "pid": 4242, "step": 1, "attempt": 1, "job": "9",
+            "expires": "2999-01-01T00:00:00Z"}
+    with open(root.lease_path, "w") as fp:
+        json.dump(held, fp)
+    rec = jobs.JobRecord(id="j4", backend="slurm", kind="step", project="demo", wpid=root.wpid,
+                         path=root.path, by="wpkd", step=1, ref="10")
+    d = Dispatcher()
+    d._free_lease(rec, JobState(LOST, reason="cancelled", counted=False))  # killed before LEASED
+    assert os.path.exists(root.lease_path)
+    rec.ref = "9"
+    d._free_lease(rec, JobState(DONE, code=1))
+    assert not os.path.exists(root.lease_path)
+
+
+def test_the_lease_names_its_batch_job(monkeypatch):
+    from work_packet import lease
+    monkeypatch.delenv("SLURM_JOB_ID", raising=False)
+    monkeypatch.delenv("LSB_JOBID", raising=False)
+    assert "job" not in lease.Lease("/x", 1, 1, 60)._record()
+    monkeypatch.setenv("LSB_JOBID", "77")
+    assert lease.Lease("/x", 1, 1, 60)._record()["job"] == "77"
+
+
 def test_remote_lease_freed_when_the_job_ends(home):
     from work_packet.sched.backends import JobState
     _, root = new("demo")

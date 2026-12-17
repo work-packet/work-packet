@@ -76,6 +76,28 @@ def test_an_ide_jumps_the_queue(home, fakelocal):
     assert fakelocal.tasks()[0].argv == ["true"]
 
 
+def test_an_ide_job_not_listed_yet_is_kept(home, fakelocal):
+    from datetime import timedelta
+    from work_packet import clock
+    from work_packet.sched.backends import unknown
+    ide.request("k1", None, ["true"], ME, "/x", home)
+    t = [clock.now()]
+    d = Dispatcher(backend=fakelocal, now=lambda: t[0])
+    _, subs = d.pass_once()
+    ref = subs[0].ref
+    poll = fakelocal.poll
+    fakelocal.poll = lambda rs: {r: unknown() if r == ref else s for r, s in poll(rs).items()}
+    t[0] += timedelta(seconds=30)
+    assert d.pass_once()[1] == []                           # no second IDE job
+    assert [r.ref for r in jobs.all(home)] == [ref]
+    assert ide.get("k1", home) is not None                  # the request is kept
+    assert fakelocal.cancelled == []
+    t[0] += timedelta(minutes=5)
+    d.pass_once()
+    assert (ref, True) in fakelocal.cancelled
+    assert ref not in [r.ref for r in jobs.all(home)]
+
+
 def test_an_ide_waits_without_preempting(home, fakelocal):
     config(home, jobs=1)
     _, a = new("aaa")

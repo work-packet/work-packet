@@ -20,6 +20,16 @@ class JobState:
     cpu_s: Optional[float] = None    # CPU time used, if known (sacct TotalCPU)
     host: Optional[str] = None       # the node it runs or ran on, if the backend knows
     counted: bool = True             # LOST/DONE: does the attempt count (§5.5)
+    unknown: bool = False            # LOST: the batch system does not list the job at all
+
+
+UNKNOWN = "unknown to the batch system"
+
+
+def unknown():
+    """The state of a job the batch system does not list. Just after a submit
+    that can mean only that it has not caught up (``[sched] unknown_grace``)."""
+    return JobState(LOST, reason=UNKNOWN, counted=False, unknown=True)
 
 
 @dataclass

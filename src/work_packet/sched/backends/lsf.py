@@ -11,7 +11,7 @@ import subprocess
 from datetime import datetime
 
 from ... import schema
-from . import DONE, LOST, PENDING, RUNNING, Backend, BackendError, JobState
+from . import DONE, LOST, PENDING, RUNNING, Backend, BackendError, JobState, unknown
 from .slurm import MARGIN_S, TIMEOUT_S, node_command
 
 QUEUED = {"PEND": PENDING, "PSUSP": PENDING, "WAIT": PENDING, "PROV": PENDING,
@@ -166,7 +166,7 @@ class Lsf(Backend):
             return {}
         recs = self._bjobs(refs)
         return {r: self._state(recs[r]) if r in recs else
-                JobState(LOST, reason="unknown to the batch system", counted=False)
+                unknown()
                 for r in refs}
 
     @staticmethod

@@ -375,6 +375,7 @@ exits without spending anything.
 | `TIMEOUT` / `TERM_RUNLIMIT` | Over `step_timeout` | Yes, as today's step timeout |
 | `PREEMPTED`, `NODE_FAIL`, `TERM_OWNER` by admin, `LOST` | The farm, not the work | No: retried at the head of its class |
 | Pending longer than `[sched] max_pending` | Farm busy | No: shown on the board; the slot stays held |
+| Not listed by `squeue`/`sacct` or `bjobs` within `[sched] unknown_grace` of its submit | The batch system lags, or lost the job | No: until then the record is kept and nothing is submitted again; then the job is cancelled (`hard`) in case it turns up later, and ended as `LOST` |
 | `sbatch`/`bsub` fails or times out | Scheduler unreachable | No: back off (30 s doubling to 10 min), the pool shows "backend down" |
 
 The executor's P1 retry rules decide what happens to the packet. The
@@ -708,6 +709,7 @@ spare_size  = "look"         # background leaves room for one of these
 backfill_for = "10m"
 age_after   = "4h"
 max_pending = "30m"          # flag a job pending longer than this
+unknown_grace = "2m"         # a job not listed yet this soon after its submit is not lost; "0": none
 tz          = ""             # empty = the host's time zone
 start_mode  = "run"          # run | drain
 node_env    = "source /proj/tools/wpk/env.sh"
@@ -796,6 +798,8 @@ take effect on the next dispatch.
 | A runaway project | Its own caps hold it (`HELD`/`limit`); the pool gates protect everyone else |
 | Halt while a step is mid-commit | Drain waits for it; Stop's SIGTERM is handled by the commit protocol (the step lands or rolls back) |
 | Clock skew between nodes | Leases of remote steps are judged by job state first; `wpk doctor` warns at more than 5 s |
+| A job just submitted is not listed yet (LSF's `bjobs`, SLURM's `squeue` and `sacct` can lag) | Held for `[sched] unknown_grace`: its record stays, so neither a step nor an IDE is submitted twice. After it, the job is cancelled and ended as lost |
+| A second job for a step that already runs (a lost requeue, a hand submit) | It finds the lease held and exits `LEASED` (3). wpkd leaves the lease alone when such a job ends, and when the lease names another batch job (`job`), so the running step keeps it |
 
 ## 12. Build plan
 

@@ -84,6 +84,7 @@ A **duration** is a string `<int><unit>`, unit `s`, `m` or `h`: `90s`,
 | `backfill_for` | duration | `10m` | smaller jobs may start past a waiting bigger one until it has waited this long |
 | `age_after` | duration | `4h` | a due packet moves up one class per this much waiting, up to `high` |
 | `max_pending` | duration | `30m` | a job pending longer is reported (`pending_long`) |
+| `unknown_grace` | duration | `2m` | a just-submitted job the batch system does not list yet is not lost until this long after its submit; `"0"`: lost at once |
 | `poll` | duration | backend's | how often to poll the backend (local 0.25 s) |
 | `tz` | IANA zone | host's | |
 | `start_mode` | string | `run` | `run` or `drain`: the mode when `sched/control.toml` is missing |
@@ -423,7 +424,8 @@ a FAILED packet is resumed; it also picks the run's session ID
 
 ### 4.5 `.lease`
 
-JSON: `{"host", "pid", "step", "attempt", "expires"}`. Created with
+JSON: `{"host", "pid", "step", "attempt", "expires"}`, and `"job"` (the
+SLURM or LSF job ID) when the step runs in a batch job. Created with
 `O_CREAT|O_EXCL`. A lease is stale when `expires` has passed, or when it is
 on this host and the PID no longer exists. The checker warns about a stale
 lease; it does not remove it.
