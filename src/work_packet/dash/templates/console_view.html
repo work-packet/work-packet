@@ -11,8 +11,7 @@
 <div class="tx panel">
 {% for x in ev %}
   {% if x.k == "ask" %}<div class="q">{{ x.text }}</div><div class="who">{{ x.by }} · {{ x.t|epoch }}</div>
-  {% elif x.k == "say" %}<div class="say">{% for ln, prop, acted in x.parts %}{% if prop %}<span class="prop">{{ prop.line }}</span> <span class="muted">{{ acted or ("waited for a click" if not prop.auto else "") }}</span>{% else %}{{ ln }}{% endif %}{% if not loop.last %}
-{% endif %}{% endfor %}</div>
+  {% elif x.k == "say" %}<div class="say">{% for pt in x.parts %}{% if pt.p %}<div><span class="prop">{{ pt.p.line }}</span> <span class="muted">{{ pt.acted or ("waited for a click" if not pt.p.auto else "") }}</span></div>{% elif pt.html is defined %}<div class="md">{{ pt.html|safe }}</div>{% else %}<div class="plain">{{ pt.text }}</div>{% endif %}{% endfor %}</div>
   {% elif x.k == "tool" %}<div class="tool">· {{ x.name }} {{ x.what }}</div>
   {% elif x.k == "cmd" %}<div class="card {{ 'ok' if x.out.ok else 'bad' }}"><div class="in">{{ x.line }} <span class="who">· {{ "run at once" if x.auto else x.by }}{% if x.ref and not x.auto %} (proposed){% endif %}</span></div>
     <div class="head">{% if x.out.href %}<a href="{{ x.out.href }}">{{ x.out.text }}</a>{% else %}{{ x.out.text }}{% endif %}</div>

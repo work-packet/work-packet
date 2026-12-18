@@ -1,7 +1,8 @@
 // Console drawer (docs/console.md): slash commands and the agent, scoped to this page.
 // ` (backquote) or the Console button opens it; Esc closes; ↑/↓ history; Tab completes.
 // The page's conversation is kept on the server (/console/conv); replies stream on
-// /console/ws/<id>. Everything is rendered with textContent: nothing here is HTML.
+// /console/ws/<id>. Everything is rendered with textContent, except an agent's reply:
+// the server renders its Markdown, raw HTML escaped (dash/replymd.py), and that goes in as HTML.
 (function () {
   "use strict";
   var box = document.getElementById("console");
@@ -123,25 +124,42 @@
     if ((o.choices || []).length) c.appendChild(row);
     put(c);
   }
+  function prop(box2, ev, p) {
+    var ref = ev.id + ":" + p.i;
+    if (/^\/ask(\s|$)/.test(p.line)) return;     // its card asks, with buttons
+    var row = el("div", "con-prop");
+    row.appendChild(el("code", null, p.line));
+    if (!p.auto) buttons(row, ref, p.line);
+    props[ref] = row;
+    box2.appendChild(row);
+  }
   function say(ev) {
     var box2 = el("div", "con-say");
+    if (ev.parts) {                // Markdown, rendered on the server
+      ev.parts.forEach(function (pt) {
+        if (pt.prop != null) { prop(box2, ev, ev.props[pt.prop]); return; }
+        if (pt.html == null) { box2.appendChild(el("div", "con-plain", pt.text)); return; }
+        var d = el("div", "con-md");
+        d.innerHTML = pt.html;
+        d.querySelectorAll("a[href]").forEach(function (a) {
+          a.target = "_blank"; a.rel = "noopener";
+        });
+        box2.appendChild(d);
+      });
+      put(box2);
+      return;
+    }
     var at = {};
     (ev.props || []).forEach(function (p) { at[p.at] = p; });
     var text = [];
     function flush() {
-      if (text.length) { box2.appendChild(el("span", null, text.join("\n") + "\n")); text = []; }
+      if (text.length) { box2.appendChild(el("div", "con-plain", text.join("\n"))); text = []; }
     }
     ev.text.split("\n").forEach(function (ln, i) {
       var p = at[i];
       if (!p) { text.push(ln); return; }
       flush();
-      var ref = ev.id + ":" + p.i;
-      if (/^\/ask(\s|$)/.test(p.line)) return;     // its card asks, with buttons
-      var row = el("div", "con-prop");
-      row.appendChild(el("code", null, p.line));
-      if (!p.auto) buttons(row, ref, p.line);
-      props[ref] = row;
-      box2.appendChild(row);
+      prop(box2, ev, p);
     });
     flush();
     put(box2);

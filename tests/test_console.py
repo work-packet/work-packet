@@ -332,6 +332,7 @@ def test_ws_streams_the_reply(tmp_path, fake):
             kinds = [x["k"] for x in got]
             assert kinds[0] == "ask" and "say" in kinds and "end" in kinds
             assert any("hello there" in x.get("text", "") for x in got if x["k"] == "say")
+            assert all("parts" in x for x in got if x["k"] == "say")     # rendered
 
 
 def test_without_the_agent_slash_only(tmp_path, fake):
@@ -587,3 +588,55 @@ def test_only_the_owner_closes_or_goes_read_write(tmp_path, fake):
     assert "owner" in console.run("/close @a", console.scope_of("/"), ctx)["text"]
     assert console.COMMANDS["close"].danger
 
+
+# --- replies as Markdown, file paths as links (dash/replymd.py) ------------------
+
+def test_reply_markdown_and_links(tmp_path):
+    from work_packet.dash import replymd
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "plan.md").write_text("# Plan\n\nsee [x](x.md)\n")
+    (tmp_path / "a.py").write_text("print(1)\n")
+    meta = {"id": "c1", "cwd": str(tmp_path), "project_dir": None}
+    text = ("**see** docs/plan.md and `a.py:3`, https://example.com/q).\n"
+            "[the plan](docs/plan.md) <b>raw</b> /etc/passwd docs/gone.md\n"
+            "/pause it\n"
+            "- one")
+    ev = {"k": "say", "id": "e", "text": text, "props": [{"at": 2, "i": 0, "line": "/pause it"}]}
+    parts = replymd.wire(ev, meta)["parts"]
+    assert [list(p) for p in parts] == [["html"], ["prop"], ["html"]]
+    h = parts[0]["html"]
+    href = replymd.file_href(meta, str(tmp_path / "docs" / "plan.md"))
+    assert h.count('href="%s"' % href) == 2                   # in text, and the link's target
+    assert 'href="%s"' % replymd.file_href(meta, str(tmp_path / "a.py")) in h
+    assert "<code>a.py:3</code></a>" in h
+    assert 'href="https://example.com/q"' in h and "<strong>" in h
+    assert "&lt;b&gt;" in h and "/etc/passwd" in h and "passwd\"" not in h
+    assert "docs/gone.md" in h and "gone.md\"" not in h      # not there: no link
+    assert 'target="_blank"' in h
+    assert "<li>one</li>" in parts[2]["html"]
+    assert replymd.resolve(meta, "/etc/passwd") is None
+    assert replymd.resolve(meta, "../" + tmp_path.name + "/a.py") == str(tmp_path / "a.py")
+
+
+def test_reply_file_page(tmp_path, fake):
+    import os
+    from starlette.testclient import TestClient
+    from work_packet.dash.agent import Agents
+    from work_packet.dash.app import create_app
+    ag = Agents(os.environ["WPK_HOME"])
+    m = ag.new({"kind": "server", "project": None, "wpid": None}, str(tmp_path), "alice")
+    (tmp_path / "n.md").write_text("# Notes\n\n[more](m.txt)\n")
+    (tmp_path / "m.txt").write_text("plain\n")
+    c = TestClient(create_app(agents=ag))
+    url = "/console/c/%s/file?path=" % m["id"]
+    r = c.get(url + str(tmp_path / "n.md"))
+    assert r.status_code == 200 and "<h1>Notes</h1>" in r.text
+    assert replymd_href(m, tmp_path / "m.txt") in r.text
+    assert c.get(url + "m.txt").text == "plain\n"
+    assert c.get(url + "/etc/passwd").status_code == 404
+    assert c.get("/console/c/nope/file?path=m.txt").status_code == 404
+
+
+def replymd_href(m, p):
+    from work_packet.dash import replymd
+    return replymd.file_href(m, str(p)).replace("&", "&amp;")

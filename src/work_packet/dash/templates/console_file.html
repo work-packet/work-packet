@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}{{ path.split("/")[-1] }}{% endblock %}
+{% block crumbs %}/ <a href="/console">Console</a> / <a href="/console/c/{{ m.id }}">{{ m.id }}</a> / {{ path.split("/")[-1] }}{% endblock %}
+{% block main %}
+<p class="muted"><code>{{ path }}</code> · <a href="?path={{ path|urlencode }}&amp;raw=1">raw</a> · read-only, named in a console reply</p>
+<article class="panel md">{{ html|safe }}</article>
+{% endblock %}

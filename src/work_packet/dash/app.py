@@ -2339,12 +2339,13 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             if x.get("ref"):
                 acted[x["ref"]] = "declined" if x["k"] == "decline" else (
                     "ran" if not x.get("auto") else "ran at once")
+        from . import replymd
         for x in ev:
             if x["k"] == "say":
-                lines = x["text"].split("\n")
-                props = {p["at"]: p for p in x.get("props") or []}
-                x["parts"] = [(ln, props.get(i), acted.get("%s:%d" % (x.get("id"), props[i]["i"]))
-                               if i in props else None) for i, ln in enumerate(lines)]
+                props = x.get("props") or []
+                x["parts"] = [dict(pt, p=props[pt["prop"]], acted=acted.get(
+                                   "%s:%d" % (x.get("id"), props[pt["prop"]]["i"])))
+                              if "prop" in pt else pt for pt in replymd.parts(x, m)]
         return await arender(request, "console_view.html", m=dict(m, page=_scope_href(m)), ev=ev,
                       scope=console.scope_of(_scope_href(m)), busy=agents.busy(m["id"]))
 
@@ -2352,6 +2353,46 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         rows = await run_in_threadpool(conv_rows, lambda m: m.get("project") == e["name"])
         return await arender(request, "project_console.html", rows=rows, agent_on=agents is not None,
                       **kw)
+
+    async def console_file(request):
+        """A file a console reply names (dash/replymd.py): read-only, and only
+        inside the conversation's folders, which its agent reads anyway."""
+        from . import replymd
+        m = agents.get(request.path_params["cid"]) if agents is not None else None
+        want = request.query_params.get("path") or ""
+        p = replymd.resolve(m, want) if m is not None else None
+        if p is None:
+            return not_found(request, "file %s" % want)
+        if os.path.isdir(p):
+            names = sorted(n + ("/" if os.path.isdir(os.path.join(p, n)) else "")
+                           for n in os.listdir(p))
+            return PlainTextResponse("%s/\n\n%s\n" % (p.rstrip("/"), "\n".join(names)))
+        if os.path.getsize(p) > FILE_MAX:
+            return PlainTextResponse("%s: %d bytes, too large to show here\n"
+                                     % (p, os.path.getsize(p)))
+        with open(p, "rb") as fp:
+            raw = fp.read()
+        image = IMAGES.get(os.path.splitext(p)[1].lower())
+        if image is not None:
+            return Response(raw, media_type=image, headers={
+                "content-security-policy": "sandbox; default-src 'none'; "
+                                           "style-src 'unsafe-inline'"})
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return Response(raw, media_type="application/octet-stream", headers={
+                "content-disposition": 'attachment; filename="%s"' % os.path.basename(p)})
+        here = os.path.dirname(p)
+
+        def link(href):
+            path, _, frag = href.partition("#")
+            return replymd.file_href(m, os.path.normpath(os.path.join(here, path))) \
+                + ("#" + frag if frag else "")
+        html = (data.md(text, link) if p.lower().endswith((".md", ".markdown"))
+                and not request.query_params.get("raw") else None)
+        if html is None:
+            return PlainTextResponse(text)
+        return await arender(request, "console_file.html", m=m, path=p, html=html)
 
     async def console_commands(request):
         from . import console
@@ -2366,7 +2407,9 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         m = await run_in_threadpool(agents.latest, agent.scope_key(sc))
         if m is None:
             return JSONResponse({"conv": None, "events": [], "agent": True})
-        ev = await run_in_threadpool(agents.transcript, m["id"])
+        from . import replymd
+        ev = await run_in_threadpool(
+            lambda: [replymd.wire(x, m) for x in agents.transcript(m["id"])])
         return JSONResponse({"conv": dict({k: m[k] for k in ("id", "model", "title", "cwd")},
                                           access=m.get("access") or "ro"),
                              "events": ev, "busy": agents.busy(m["id"]), "agent": True})
@@ -2396,9 +2439,12 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             since = 0.0
         try:
             await ws.send_text(json.dumps({"k": "busy", "on": agents.busy(cid)}))
+            from . import replymd
+            meta = agents.get(cid)
             for ev in await run_in_threadpool(agents.transcript, cid):
                 if ev.get("t", 0) > since:
-                    await ws.send_text(json.dumps(ev))
+                    await ws.send_text(json.dumps(
+                        await run_in_threadpool(replymd.wire, ev, meta)))
             rx = asyncio.ensure_future(ws.receive())
             while True:
                 get = asyncio.ensure_future(queue.get())
@@ -2409,7 +2455,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                         break
                     rx = asyncio.ensure_future(ws.receive())
                     continue
-                await ws.send_text(json.dumps(get.result()))
+                await ws.send_text(json.dumps(
+                    await run_in_threadpool(replymd.wire, get.result(), meta)))
             rx.cancel()
         except (WebSocketDisconnect, RuntimeError, OSError):
             pass
@@ -3362,6 +3409,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         Route("/console/conv", console_conv),
         Route("/console", console_list),
         Route("/console/c/{cid}", console_view),
+        Route("/console/c/{cid}/file", console_file),
         WebSocketRoute("/console/ws/{cid}", console_ws),
         Route("/static/live.js", live_js),
         Route("/static/pane.js", pane_js),
