@@ -141,6 +141,37 @@ for the default (`schema.py:124`, `haiku`). Changes:
 - Add `wpk start --list`, `wpk start --dry-run`, `wpk context`,
   `wpk template list|show` to `WPK_RO` (`dash/agent.py`). They are read-only.
 
+### 7. Asking, waiting turns, and the person's instructions (2026-12-11, after use)
+
+A transcript (`~/.wpk/console/20261211T183724-7e1d48`) showed four faults:
+the agent wrote "Once you confirm, I'll run:" over a fenced `/start`, which was
+proposed and ran at once in read-write; the follow-up "Oh, and open the session
+in a 'look' vscode session" was refused as busy and lost;
+`dir=/packets/verilator/verilator-rand-coverage` made
+`…/verilator-rand-coverage/verilator-rand-coverage` (`dir` is the parent); and
+with no board `dir` and no `[packets] root` the folder fell back to the server's cwd.
+
+- **`/ask <question> | <choice> | …`** (`console.c_ask`, `raw`: not shell-split, so
+  apostrophes are fine). It runs at once and shows a card with a button per choice;
+  a click sends the choice as the person's next message.
+- **Auto-runs happen when the reply ends** (`Agents._run_props`), as the primer
+  always said. When the reply has an `/ask` (a proposal marked `hold`), or was
+  cancelled, the proposals that change state don't run: a `held` event gives them
+  back their Run button.
+- **A message sent mid-reply goes next** (`Agents.ask(queue=True)`): it is in the
+  transcript at once ("goes next"), and when the reply ends everything that waited
+  is sent as one turn. The primer and the access are taken as that turn starts.
+  `/cancel` drops what waited, with a note.
+- **`/start` refuses** `dir=<…>/<name>` (says to use `folder=`), and refuses when
+  there is no folder to put it in rather than using the server's cwd.
+- **`wpk context`** lists every board's folder.
+- **The person's instructions** go in the primer every reply: `$WPK_HOME/console.md`
+  (console only), `$WPK_HOME/agent.md` and `boards/<board>.md` (every agent that makes
+  packets, already shown by `wpk context`), with their paths, so the agent can say
+  where a new preference goes. The guide says they win over it.
+- Config: `[packets] root = "/packets"` set in `~/.wpk/config.toml` (backup
+  `config.toml.bak-20261211`), so packets go in `/packets/<board>/<name>` everywhere.
+
 ## Steps
 
 1. `acts.py`: lift `start` and `ide` out of `app.py`. The routes call them,
@@ -190,6 +221,10 @@ for the default (`schema.py:124`, `haiku`). Changes:
   sonnet, $0.10). The request made `pss-in-ai-age` on psstools with the deck script and
   notes copied in, and `/p/pss-in-ai-age?open=ide-web` to open. The agent first tried
   `wpk start` through Bash (refused); the guide now says to use `/start`.
+- 2026-12-11: §7 built, with tests (`test_sent_while_it_answers_goes_next`,
+  `test_ask_holds_what_changes`, `test_ask_parses_as_written`,
+  `test_the_persons_notes_are_in_the_primer`, the `/start` refusals,
+  `test_repos_and_context`). No settings page for `console.md` yet: edit the file.
 - Left: try it in the running dash (restart it): the switch, the model picker, the
   new tab and the pop-up note. The clone-recovery keep/discard command waits on
   docs/clone-recovery-plan.md.

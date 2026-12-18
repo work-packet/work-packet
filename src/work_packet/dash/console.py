@@ -412,6 +412,10 @@ def c_start(args, scope, ctx):
                         % (starter, ex, ", ".join(starters.names())))
     if go and how:
         raise Usage("--go hands it to the runner, --open to you: give one")
+    d = vals.get("dir", "").rstrip("/")
+    if d and vals.get("name") and os.path.basename(d) == vals["name"]:
+        raise Usage("dir= is the folder it goes in, so this makes %s/%s: give folder=%s"
+                    " instead" % (d, vals["name"], d))
     if ctx.jobs is None:
         raise Usage("this board does not make packets from the console")
     try:
@@ -419,6 +423,10 @@ def c_start(args, scope, ctx):
         r["hold"] = not go
         if go and not (r.get("objective") or "").strip():
             raise starters.StartError("--go needs objective=: it is what the runner is told")
+        if not starters.placed(r, ctx.home):
+            raise starters.StartError(
+                "no folder for it: the board %s has no dir and there is no [packets] root;"
+                " give dir= (the folder it goes in) or folder=" % (r.get("board") or "main"))
         lines = starters.preview(r, ctx.home)
         folder = starters.folder_of(r, ctx.home)
     except (starters.StartError, registry.ConfigError, ValueError, OSError) as ex:
@@ -718,17 +726,31 @@ def c_packet(args, scope, ctx):
             "lines": [], "href": href, "go": True}
 
 
+def c_ask(args, scope, ctx):
+    """A question for the person, with a button per choice (the agent's way to ask:
+    docs/console-actions-plan.md §7). Clicking one sends it as their reply."""
+    q, *choices = [x.strip() for x in (args[0] if args else "").split("|")]
+    choices = [x for x in choices if x]
+    if not q:
+        raise Usage("/ask <question> | <choice> | <choice>…")
+    return {"ok": True, "cmd": "ask", "text": q, "lines": [], "choices": choices[:8]}
+
+
 class Cmd:
     """``changes``: it changes state; ``danger``: hard to take back, or speaks for
-    you, so it waits for a click even in read-write."""
+    you, so it waits for a click even in read-write; ``raw``: ``fn`` gets the rest of
+    the line as it is (one argument), not split like a shell's."""
 
-    def __init__(self, name, fn, usage, help, changes, danger=False):
+    def __init__(self, name, fn, usage, help, changes, danger=False, raw=False):
         self.name, self.fn, self.usage, self.help, self.changes = name, fn, usage, help, changes
-        self.danger = danger
+        self.danger, self.raw = danger, raw
 
 
 COMMANDS = {c.name: c for c in [
     Cmd("help", c_help, "[command]", "list the commands, or explain one", False),
+    Cmd("ask", c_ask, "<question> | <choice> | <choice>…", "ask the person, with a button"
+        " per choice; nothing else you propose in that reply runs until they answer",
+        False, raw=True),
     Cmd("show", c_show, "[target]", "state of a packet or project", False),
     Cmd("questions", c_questions, "[packet]", "a packet's open questions", False),
     Cmd("open", c_open, "<target>", "go to a project's or packet's page", False),
@@ -784,15 +806,26 @@ COMMANDS = {c.name: c for c in [
 
 # The agent may propose these (C3); the first ones run at once, the rest wait for a
 # click, unless the conversation is read-write (then all but the dangerous ones run).
-AUTO = ("show", "questions", "help")
+AUTO = ("show", "questions", "help", "ask")
 NOT_PROPOSED = ("model", "new", "sessions", "cancel", "rw", "ro")
+
+
+def _split(ln):
+    """``ln`` (without its ``/``) as ``[name, arg…]``: a ``raw`` command's rest is
+    one argument. Raises ValueError when it can't be parsed."""
+    name, _, rest = ln.strip().partition(" ")
+    c = COMMANDS.get(name)
+    if c is not None and c.raw:
+        return [name] + ([rest.strip()] if rest.strip() else [])
+    return shlex.split(ln)
 
 
 def proposed(text, rw=False, max_actions=0):
     """The slash commands an agent's ``text`` proposes, one per line of its
     own: ``[{i, at, line, auto}]``; ``at`` is the line's index in ``text``.
     ``rw``: the ones not ``danger`` run at once too, the first ``max_actions``
-    of those that change state."""
+    of those that change state. Each has ``changes``; ``/ask`` is marked ``hold``:
+    the reply asks the person, so what changes state waits (Agents._reply)."""
     out, acts = [], 0
     for at, raw in enumerate((text or "").split("\n")):
         ln = raw.strip().strip("`").strip()
@@ -801,7 +834,7 @@ def proposed(text, rw=False, max_actions=0):
         if not ln.startswith("/") or ln.startswith("//"):
             continue
         try:
-            parts = shlex.split(ln[1:])
+            parts = _split(ln[1:])
         except ValueError:
             continue
         if not parts or parts[0] not in COMMANDS or parts[0] in NOT_PROPOSED:
@@ -811,7 +844,10 @@ def proposed(text, rw=False, max_actions=0):
         if rw and not auto and not c.danger:
             auto = not c.changes or acts < max_actions
             acts += c.changes and auto
-        out.append({"i": len(out), "at": at, "line": ln, "auto": auto})
+        pr = {"i": len(out), "at": at, "line": ln, "auto": auto, "changes": c.changes}
+        if c.name == "ask":
+            pr["hold"] = True
+        out.append(pr)
     return out
 
 
@@ -841,15 +877,20 @@ def line(text, scope, ctx, ref=None, decline=None):
         return {"ok": False, "cmd": None, "text": "nothing to send", "lines": []}
     if not text.startswith("/"):
         m = _conv(scope, ctx)
-        rw, cap = m.get("access") == "rw", agent.config(ctx.home)["max_actions"]
-        try:
-            ctx.agents.ask(m["id"], text, ctx.by, agent.primer(scope, ctx, m),
-                           propose=lambda t: proposed(t, rw, cap),
-                           auto=lambda ln: run(ln, scope, ctx))
+        cid, cap = m["id"], agent.config(ctx.home)["max_actions"]
+
+        def now():          # the conversation as the reply starts (it may wait its turn)
+            return ctx.agents.get(cid) or m
+
+        try:                # sent while it answers: it goes next (queued)
+            how = ctx.agents.ask(cid, text, ctx.by, lambda: agent.primer(scope, ctx, now()),
+                                 propose=lambda t: proposed(t, now().get("access") == "rw",
+                                                            cap),
+                                 auto=lambda ln: run(ln, scope, ctx), queue=True)
         except agent.Busy as ex:
-            return {"ok": False, "cmd": None, "text": str(ex), "lines": [], "conv": m["id"]}
-        return {"ok": True, "cmd": None, "asked": True, "text": "", "lines": [],
-                "conv": m["id"]}
+            return {"ok": False, "cmd": None, "text": str(ex), "lines": [], "conv": cid}
+        return {"ok": True, "cmd": None, "asked": True, "queued": how == "queued",
+                "text": "", "lines": [], "conv": cid}
     out = run(text, scope, ctx)
     m = _conv(scope, ctx)
     ev = {"k": "cmd", "line": text, "by": ctx.by, "out": out}
@@ -866,7 +907,7 @@ def run(line, scope, ctx):
         return {"ok": False, "cmd": None, "lines": [],
                 "text": "the agent is not on in this board; slash commands only: /help"}
     try:
-        parts = shlex.split(line[1:])
+        parts = _split(line[1:])
     except ValueError as ex:
         return {"ok": False, "cmd": None, "text": "can't parse: %s" % ex, "lines": []}
     if not parts:

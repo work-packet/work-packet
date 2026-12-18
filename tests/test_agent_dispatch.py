@@ -142,6 +142,10 @@ def test_repos_and_context(home, source, tmp_path, capsys):
     assert cli.main(["context", "--board", "vl"]) == 0
     out = capsys.readouterr().out
     assert "I review everything." in out and "./ci/build.sh" in out and "@dvs" in out
+    assert "Other boards' packets go in:\n  main: not set: pass dir=" in out
+    _config('\n[packets]\nroot = "%s"\n' % tmp_path)
+    assert cli.main(["context", "--board", "vl"]) == 0
+    assert "  main: %s" % os.path.join(str(tmp_path), "main", "<name>") in capsys.readouterr().out
     assert cli.main(["repos", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)[0]["aliases"] == ["my dv fork"]
     assert cli.main(["start", "clone", "clone=@dvs", "name=t1", "dir=%s" % tmp_path,

@@ -111,6 +111,7 @@ class Agents:
         self.running = {}          # conversation id -> Popen
         self.subs = {}             # conversation id -> [(loop, asyncio.Queue)]
         self.threads = {}
+        self.queued = {}           # conversation id -> [(text, by, primer, propose, auto)]
 
     # -- the store ----------------------------------------------------------------
 
@@ -222,12 +223,21 @@ class Agents:
     def busy(self, cid):
         return cid in self.running
 
-    def ask(self, cid, text, by, primer, propose=None, auto=None):
+    def ask(self, cid, text, by, primer, propose=None, auto=None, queue=False):
         """Start the reply to ``text``; it streams to the transcript. Raises Busy.
-        ``propose(text)``: the slash commands a reply proposes (C3), kept with
-        it as ``props``; ``auto(line)``: runs the ones marked ``auto`` at once,
-        and their cards go in the transcript after the reply's text."""
+        ``primer``: the system prompt's addition, or a function that makes it as
+        the reply starts. ``propose(text)``: the slash commands a reply proposes
+        (C3), kept with it as ``props``; ``auto(line)``: runs the ones marked
+        ``auto`` when the reply ends, and their cards go in the transcript after
+        its text. ``queue``: while a reply runs, ``text`` goes next instead of
+        raising Busy (returns "queued"; messages that wait are sent together)."""
         with self.lock:
+            if cid in self.running and queue:
+                if self.get(cid) is None:
+                    raise KeyError(cid)
+                self.queued.setdefault(cid, []).append((text, by, primer, propose, auto))
+                self.append(cid, {"k": "ask", "text": text, "by": by, "queued": True})
+                return "queued"
             if cid in self.running:
                 raise Busy("still answering the last question: wait, or /cancel")
             if len(self.running) >= self.max_running:
@@ -239,11 +249,18 @@ class Agents:
             if meta.get("mode") == "studio":
                 _check_taken(meta, by)
             self.running[cid] = None      # held until the process starts
+        self._start(cid, meta, text, by, primer, propose, auto)
+        return "asked"
+
+    def _start(self, cid, meta, text, by, primer, propose, auto, said=False):
+        """``ask`` once ``self.running[cid]`` is held; ``said``: the ask is in the
+        transcript already (it was queued)."""
         try:
             d = self._dir(cid)
             with open(os.path.join(d, "primer.md"), "w") as fp:
-                fp.write(primer)
-            self.append(cid, {"k": "ask", "text": text, "by": by})
+                fp.write(primer() if callable(primer) else primer)
+            if not said:
+                self.append(cid, {"k": "ask", "text": text, "by": by})
             if not meta.get("title"):
                 meta = self.update(cid, title=text.strip().splitlines()[0][:80])
         except Exception as ex:                       # noqa: BLE001: tell the drawer
@@ -346,21 +363,34 @@ class Agents:
         if props:
             ev["props"] = props
         self.append(cid, ev)
+        return [dict(pr, ref="%s:%d" % (ev["id"], pr["i"])) for pr in props]
+
+    def _run_props(self, cid, props, auto, cancelled):
+        """At the reply's end, run the proposals marked ``auto``. When the reply
+        asks the person (a proposal marked ``hold``: /ask), or was cancelled, the
+        ones that change state wait for a click instead (a ``held`` event)."""
+        if auto is None:
+            return
+        hold = cancelled or any(pr.get("hold") for pr in props)
         for pr in props:
-            if pr["auto"] and auto is not None:
-                try:
-                    out = auto(pr["line"])
-                except Exception as ex:               # noqa: BLE001: a card, not a crash
-                    out = {"ok": False, "cmd": None, "text": str(ex), "lines": []}
-                self.append(cid, {"k": "cmd", "line": pr["line"], "by": "agent", "out": out,
-                                  "ref": "%s:%d" % (ev["id"], pr["i"]), "auto": True})
+            if not pr["auto"]:
+                continue
+            if hold and pr.get("changes"):
+                self.append(cid, {"k": "held", "ref": pr["ref"], "line": pr["line"]})
+                continue
+            try:
+                out = auto(pr["line"])
+            except Exception as ex:               # noqa: BLE001: a card, not a crash
+                out = {"ok": False, "cmd": None, "text": str(ex), "lines": []}
+            self.append(cid, {"k": "cmd", "line": pr["line"], "by": "agent", "out": out,
+                              "ref": pr["ref"], "auto": True})
 
     def _reply(self, cid, p, text, propose=None, auto=None, resumed=False):
         timer = threading.Timer(self.timeout_s, self._kill, args=(p, "timed out"))
         timer.daemon = True
         timer.start()
         end = {"k": "end", "ok": False, "cost": 0.0}
-        started = False
+        started, props = False, []
         try:
             p.stdin.write(text)
             p.stdin.close()
@@ -381,7 +411,7 @@ class Agents:
                     elif typ == "assistant":
                         for b in (ev.get("message") or {}).get("content") or []:
                             if b.get("type") == "text" and b.get("text", "").strip():
-                                self._say(cid, b["text"], propose, auto)
+                                props += self._say(cid, b["text"], propose, auto)
                             elif b.get("type") == "tool_use":
                                 self.append(cid, {"k": "tool", "name": b.get("name"),
                                                   "what": _what(b.get("input") or {})})
@@ -404,6 +434,7 @@ class Agents:
         if resumed and not started and LOST in (end.get("error") or ""):
             self._fresh(cid, text, propose, auto)
             return
+        self._run_props(cid, props, auto, getattr(p, "wpk_why", None) == "cancelled")
         with self.lock:
             m = self.get(cid)
             if m is not None:
@@ -413,7 +444,16 @@ class Agents:
                             cost=max(m.get("cost", 0.0), end["cost"]))
             self.running.pop(cid, None)
             self.threads.pop(cid, None)
+            nxt = self.queued.pop(cid, None)
+            if nxt and m is not None:
+                self.running[cid] = None        # held for what waited
         self.append(cid, end)
+        if nxt and m is not None:
+            # What was sent while it answered, together, with the last one's primer.
+            _, by, primer, propose, auto = nxt[-1]
+            self._start(cid, self.get(cid), "\n\n".join(q[0] for q in nxt), by, primer,
+                        propose, auto, said=True)
+            return
         self.publish(cid, {"k": "busy", "on": False})
 
     def _fresh(self, cid, text, propose, auto):
@@ -452,6 +492,10 @@ class Agents:
         """Stop the reply that is running; False if none is."""
         with self.lock:
             p = self.running.get(cid)
+            dropped = self.queued.pop(cid, None)
+        if dropped:
+            self.append(cid, {"k": "note", "text": "· not sent: %d message%s that waited"
+                              % (len(dropped), "" if len(dropped) == 1 else "s")})
         if p is None:
             return False
         self._kill(p, "cancelled")
@@ -527,6 +571,43 @@ def place(scope, ctx):
     return source_repo() or ctx.home or registry.home(), None
 
 
+def notes_path(h=None):
+    """The person's standing instructions for the console agent: ``$WPK_HOME/console.md``."""
+    return os.path.join(h or registry.home(), "console.md")
+
+
+def _notes(scope, h):
+    """The person's notes, as the primer's sections: ``console.md``, then the
+    notes every agent making packets gets (``agent.md``, and the board's when
+    the scope has one). They are what the person said; they win over the guide."""
+    board = None
+    if scope.get("project"):
+        board = (registry.get(scope["project"], h) or {}).get("board")
+    out = ["", "## The person's instructions", "",
+           "Standing instructions from the person who runs this board. Follow them over "
+           "the guide above. When they tell you a preference to keep, say which file it "
+           "goes in (console only: %s; every agent that makes packets: %s%s); you can't "
+           "write it yourself." % (notes_path(h), registry.notes_path(None, h),
+                                   "; this board's: %s" % registry.notes_path(board, h)
+                                   if board else "")]
+    found = False
+    for title, path in (("For the console", notes_path(h)),
+                        ("For agents that make packets", registry.notes_path(None, h)),
+                        ("For board %s" % board, registry.notes_path(board, h) if board
+                         else None)):
+        try:
+            with open(path, encoding="utf-8") as fp:
+                text = fp.read().strip()
+        except (OSError, TypeError, UnicodeDecodeError):
+            continue
+        if text:
+            out += ["", "### %s (%s)" % (title, path), "", text]
+            found = True
+    if not found:
+        out += ["", "(none yet)"]
+    return out
+
+
 def primer(scope, ctx, meta):
     """The system prompt's addition for one reply: the guide, the scope and its
     state now, and the slash commands."""
@@ -561,6 +642,7 @@ def primer(scope, ctx, meta):
         out += ["## Projects", ""]
         for e in ctx.projects()[:40]:
             out.append("- %s: %s" % (e["name"], e["path"]))
+    out += _notes(scope, ctx.home)
     rw = meta.get("access") == "rw"
     out += ["", "## Access now: %s" % ("read-write" if rw else "read-only"), ""]
     if rw:

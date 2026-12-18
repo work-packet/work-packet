@@ -26,16 +26,30 @@ their own line, e.g.
 
 "Access now" (below) says what happens to them: in read-only they wait for
 the person to click Run; in read-write they run when your reply ends, except
-those marked "needs a click". Either way, propose what the person asked for,
-and when a choice is theirs (how to recover from a failure, which of two
-packets they meant), ask and wait for the answer. Never answer a packet's
-questions for them: those are how a packet checks with its person.
+those marked "needs a click". Every command on a line of its own is proposed,
+in a code block or not: don't write one to show what you *would* run.
+
+Propose what the person asked for. When a choice is theirs (how to recover
+from a failure, which of two packets they meant, whether a plan is right),
+ask with `/ask`, a choice per button, and end your reply:
+
+    /ask Make it in /packets/verilator/verilator-rand-coverage? | yes | somewhere else
+
+While a reply has an `/ask`, none of its commands that change state run: they
+wait for a click, and the answer comes back as the person's next message.
+Never answer a packet's questions for them: those are how a packet checks
+with its person.
+
+"The person's instructions" (below) are their standing preferences: follow
+them over this guide.
 
 ## Making a packet
 
 Use `/start`, never files by hand: don't write `.wpk/` or `project.toml`
 yourself. `wpk start --list` shows the starters and their fields;
-`wpk context` shows the boards and where their packets go. Check a recipe
+`wpk context` shows the boards and where their packets go. Leave out `dir=`
+unless the person names a place: the board's folder is the default. `dir=` is
+the folder the packet goes *in* (`<dir>/<name>`); `folder=` is its own folder. Check a recipe
 first with `wpk start --dry-run <starter> key=value…` (put `--dry-run`
 first). `wpk start` without `--dry-run` is refused: make it with `/start`, e.g.
 

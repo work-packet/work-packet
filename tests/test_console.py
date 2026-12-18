@@ -240,14 +240,59 @@ def test_cancel_and_busy(tmp_path, fake):
     r = _run(c, "please sleep")
     cid = r["conv"]
     assert ag.busy(cid)
-    b = _run(c, "another")
-    assert not b["ok"] and "still answering" in b["text"]
-    assert _run(c, "/cancel")["ok"]
+    b = _run(c, "another")                               # goes next...
+    assert b["ok"] and b["queued"]
+    assert _run(c, "/cancel")["ok"]                      # ...unless you cancel
     t0 = time.time()
     ag.wait(cid, 15)
     assert not ag.busy(cid) and time.time() - t0 < 10
     end = _events(ag, cid, "end")[-1]
     assert not end["ok"] and end["error"] == "cancelled"
+    assert len(_events(ag, cid, "end")) == 1
+    assert "not sent: 1 message" in _events(ag, cid, "note")[-1]["text"]
+
+
+def test_sent_while_it_answers_goes_next(tmp_path, fake):
+    c, ag = _agent_client(tmp_path, fake)
+    cid = _run(c, "take a nap")["conv"]
+    assert _run(c, "Oh, and open it")["queued"]
+    assert _run(c, "at look size")["queued"]
+    ag.wait(cid, 30)
+    asks = _events(ag, cid, "ask")
+    assert [a.get("queued", False) for a in asks] == [False, True, True]
+    ends = _events(ag, cid, "end")
+    assert len(ends) == 2 and all(e["ok"] for e in ends)
+    says = _events(ag, cid, "say")
+    assert "Oh, and open it\n\nat look size" in says[-1]["text"]      # together, in one turn
+    assert not ag.busy(cid)
+
+
+def test_ask_holds_what_changes(tmp_path, fake):
+    e, pkt = _new("a")
+    c, ag = _agent_client(tmp_path, fake)
+    page = "/p/a/" + pkt.wpid
+    assert _run(c, "/rw", page)["access"] == "rw"
+    cid = _run(c, "please choose", page)["conv"]
+    ag.wait(cid, 30)
+    say = _events(ag, cid, "say")[-1]
+    assert [(p["line"], p["auto"], p.get("hold", False)) for p in say["props"]] == [
+        ("/pause", True, False), ("/ask Pause it now? | yes | not yet", True, True)]
+    cmds = _events(ag, cid, "cmd")
+    assert {x["line"] for x in cmds if x.get("auto")} == {"/ask Pause it now? | yes | not yet"}
+    assert cmds[-1]["out"] == {"ok": True, "cmd": "ask", "text": "Pause it now?", "lines": [],
+                               "choices": ["yes", "not yet"]}
+    held = _events(ag, cid, "held")
+    assert {h["line"] for h in held} == {"/pause"} and held[-1]["ref"] == say["id"] + ":0"
+    assert _state(pkt) != "PAUSED"                        # it waits for the answer
+
+
+def test_ask_parses_as_written():
+    r = console.run("/ask Which board's folder? | psstools | verilator", {}, None)
+    assert r["ok"] and r["text"] == "Which board's folder?"
+    assert r["choices"] == ["psstools", "verilator"]
+    assert not console.run("/ask", {}, None)["ok"]
+    got = console.proposed("Hmm.\n/ask Isn't it this one? | yes | no\n")
+    assert got[0]["hold"] and got[0]["auto"] and not got[0]["changes"]
 
 
 def test_ws_streams_the_reply(tmp_path, fake):
@@ -464,6 +509,34 @@ def test_start_makes_a_packet_and_opens_it(tmp_path, fake):
     # a refusal is at once, with nothing made
     r = _run(c, "/start folder name=s2 dir=%s copy=%s" % (tmp_path / "pk", tmp_path / "gone"))
     assert not r["ok"] and "no such file" in r["text"]
+    # dir= is the parent: naming the packet's own folder would nest it
+    r = _run(c, "/start folder name=s3 dir=%s" % (tmp_path / "pk" / "s3"))
+    assert not r["ok"] and "folder=%s" % (tmp_path / "pk" / "s3") in r["text"]
+    # nowhere to put it (no dir=, no board dir, no [packets] root): not the server's cwd
+    r = _run(c, "/start folder name=s4")
+    assert not r["ok"] and "no folder for it" in r["text"] and not registry.get("s4")
+
+
+def test_the_persons_notes_are_in_the_primer(tmp_path, fake):
+    import os
+    from work_packet import registry
+    from work_packet.dash import agent
+    e, pkt = _new("a")
+    c, ag = _agent_client(tmp_path, fake)
+    h = os.environ["WPK_HOME"]
+    page = "/p/a/" + pkt.wpid
+    m = ag.get(_run(c, "/rw", page)["conv"])
+    text = agent.primer(console.scope_of(page), console.Ctx(), m)
+    assert "## The person's instructions" in text and "(none yet)" in text
+    assert agent.notes_path(h) in text                    # where a new preference goes
+    with open(agent.notes_path(h), "w") as fp:
+        fp.write("Open VS Code at look size.\n")
+    with open(registry.notes_path(None), "w") as fp:
+        fp.write("Packets go in /packets/{{board}}/{{packet}}.\n")
+    text = agent.primer(console.scope_of(page), console.Ctx(), m)
+    assert "### For the console (%s)\n\nOpen VS Code at look size." % agent.notes_path(h) in text
+    assert "Packets go in /packets/{{board}}/{{packet}}." in text
+    assert "(none yet)" not in text
 
 
 def test_ide_opens_the_packet_page(tmp_path, fake):
@@ -513,3 +586,4 @@ def test_only_the_owner_closes_or_goes_read_write(tmp_path, fake):
     ctx = console.Ctx(owner=False)
     assert "owner" in console.run("/close @a", console.scope_of("/"), ctx)["text"]
     assert console.COMMANDS["close"].danger
+

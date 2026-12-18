@@ -92,6 +92,37 @@
     row.querySelectorAll("button").forEach(function (b) { b.remove(); });
     row.appendChild(el("span", "con-done", how));
   }
+  function buttons(row, ref, line) {
+    var run = el("button", "con-run", "Run");
+    run.type = "button";
+    run.title = "Run this command, as if you typed it";
+    run.addEventListener("click", function () { mark(ref, "ran"); send(line, {ref: ref}); });
+    var no = el("button", "con-no", "Dismiss");
+    no.type = "button";
+    no.addEventListener("click", function () { mark(ref, "dismissed"); send("", {decline: ref}); });
+    row.appendChild(run); row.appendChild(no);
+  }
+  // The agent's /ask: its question, a button per choice; a click is your answer.
+  // Anything you send after it answers it, so the buttons go then.
+  var asking = [];
+  function answered() {
+    asking.forEach(function (b) { b.disabled = true; });
+    asking = [];
+  }
+  function askCard(o) {
+    var c = el("div", "con-card con-q");
+    c.appendChild(el("div", "con-head", o.text));
+    var row = el("div", "con-choices");
+    (o.choices || []).forEach(function (ch) {
+      var b = el("button", "con-choice", ch);
+      b.type = "button";
+      b.addEventListener("click", function () { answered(); send(ch); });
+      asking.push(b);
+      row.appendChild(b);
+    });
+    if ((o.choices || []).length) c.appendChild(row);
+    put(c);
+  }
   function say(ev) {
     var box2 = el("div", "con-say");
     var at = {};
@@ -105,18 +136,10 @@
       if (!p) { text.push(ln); return; }
       flush();
       var ref = ev.id + ":" + p.i;
+      if (/^\/ask(\s|$)/.test(p.line)) return;     // its card asks, with buttons
       var row = el("div", "con-prop");
       row.appendChild(el("code", null, p.line));
-      if (!p.auto) {
-        var run = el("button", "con-run", "Run");
-        run.type = "button";
-        run.title = "Run this command, as if you typed it";
-        run.addEventListener("click", function () { mark(ref, "ran"); send(p.line, {ref: ref}); });
-        var no = el("button", "con-no", "Dismiss");
-        no.type = "button";
-        no.addEventListener("click", function () { mark(ref, "dismissed"); send("", {decline: ref}); });
-        row.appendChild(run); row.appendChild(no);
-      }
+      if (!p.auto) buttons(row, ref, p.line);
       props[ref] = row;
       box2.appendChild(row);
     });
@@ -158,7 +181,11 @@
     if (seen[key]) return;
     seen[key] = true;
     if (ev.t > lastT) lastT = ev.t;
-    if (ev.k === "cmd") {
+    if (ev.k === "cmd" && (ev.out || {}).cmd === "ask" && ev.out.ok) {
+      askCard(ev.out);
+      if (ev.ref) mark(ev.ref, "asked");
+    }
+    else if (ev.k === "cmd") {
       var o = ev.out || {};
       card(ev.line, o, ev.auto ? "ran at once" : ev.job ? "job " + ev.job : null);
       if (ev.ref) mark(ev.ref, ev.auto ? "ran at once" : "ran");
@@ -166,7 +193,17 @@
       if (o.access) setAccess(o.access);
     }
     else if (ev.k === "decline") mark(ev.ref, "dismissed");
-    else if (ev.k === "ask") put(el("div", "con-in con-ask", ev.text));
+    else if (ev.k === "held") {
+      // The reply asked you something, so this waits for a click after all.
+      var row = props[ev.ref];
+      if (row && !row.dataset.done && !row.querySelector("button")) buttons(row, ev.ref, ev.line);
+    }
+    else if (ev.k === "ask") {
+      answered();
+      var q = el("div", "con-in con-ask", ev.text);
+      if (ev.queued) q.appendChild(el("span", "con-done", "goes next"));
+      put(q);
+    }
     else if (ev.k === "say") say(ev);
     else if (ev.k === "tool") put(el("div", "con-tool", "· " + ev.name + " " + (ev.what || "")));
     else if (ev.k === "note") put(el("div", "con-tool", ev.text));

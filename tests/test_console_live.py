@@ -84,3 +84,44 @@ def test_make_a_packet_from_the_console(tmp_path, monkeypatch):
     print("MADE:", made, sorted(os.listdir(made)))
     assert any("deck-build" in n for n in os.listdir(made)) or \
         os.path.isfile(os.path.join(made, "docs", "design", "pss-and-ai-deck-build.py"))
+
+
+def test_asks_before_it_makes_one(tmp_path, monkeypatch):
+    """A request that wants a check first: the agent asks with /ask, nothing is made
+    until the answer, and then the packet goes in the board's folder."""
+    from work_packet.dash import console, newjobs
+    from work_packet.dash.agent import Agents
+    home = str(tmp_path / "home")
+    monkeypatch.setenv("WPK_HOME", home)
+    os.makedirs(home)
+    monkeypatch.chdir(tmp_path)
+    boards = tmp_path / "packets"
+    registry.new_board("verilator")
+    with open(os.path.join(home, "config.toml"), "a") as fp:
+        fp.write('[packets]\nroot = "%s"\n' % boards)
+    ag = Agents(home)
+    ctx = console.Ctx(home, by="tester", principal="unix:%s" % os.environ.get("USER", "x"),
+                      agents=ag, jobs=newjobs.CreateJobs(home))
+    sc = console.scope_of("/b/verilator")
+    assert console.line("/rw", sc, ctx)["access"] == "rw"
+    cid = console.line("Set up an empty packet on the verilator board for notes on "
+                       "randomization coverage, called rand-coverage-notes. Check the plan "
+                       "with me before you make it.", sc, ctx)["conv"]
+    ag.wait(cid, timeout=300)
+    _transcript(ag, cid)
+    asked = [e for e in ag.transcript(cid) if e["k"] == "cmd" and (e.get("out") or {})
+             .get("cmd") == "ask"]
+    assert asked, "it did not /ask"
+    assert registry.get("rand-coverage-notes") is None, "made before the answer"
+    choice = (asked[-1]["out"].get("choices") or ["yes"])[0]
+    print("ANSWER:", choice)
+    console.line(choice, sc, ctx)
+    ag.wait(cid, timeout=300)
+    for _ in range(200):
+        if registry.get("rand-coverage-notes"):
+            break
+        time.sleep(0.1)
+    _transcript(ag, cid)
+    e = registry.get("rand-coverage-notes")
+    assert e is not None, "not made after the answer"
+    assert str(boards / "verilator" / "rand-coverage-notes") in e["path"]

@@ -841,8 +841,10 @@ def context(board):
                                                or {}))
     except registry.ConfigError:
         ds = dict(schema.DISPATCH_DEFAULTS)
-    return {"board": board, "boards": [b["name"] for b in registry.boards()],
+    names = [b["name"] for b in registry.boards()]
+    return {"board": board, "boards": names,
             "packet_dir": registry.packet_dir(board),
+            "packet_dirs": {n: registry.packet_dir(n) for n in names},
             "notes": registry.notes(None).strip(), "notes_path": registry.notes_path(None),
             "board_notes": registry.notes(board).strip(),
             "board_notes_path": registry.notes_path(board),
@@ -863,6 +865,12 @@ def cmd_context(args) -> int:
     print("# Board: %s (boards: %s)" % (board, ", ".join(c["boards"])))
     print("New packets go in: %s" % (os.path.join(c["packet_dir"], "<name>") if c["packet_dir"]
                                      else "not set: pass dir= (or set [packets] root)"))
+    others = [n for n in c["boards"] if n != board]
+    if others:
+        print("Other boards' packets go in:")
+        for n in others:
+            d = c["packet_dirs"][n]
+            print("  %s: %s" % (n, os.path.join(d, "<name>") if d else "not set: pass dir="))
     print("At most %d packets at once." % c["max_batch"])
     for title, text, path in (("Your notes", c["notes"], c["notes_path"]),
                               ("Board notes (%s)" % board, c["board_notes"],
