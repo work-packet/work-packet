@@ -66,13 +66,13 @@ body { display: flex; flex-direction: column; }
   <button id="again" type="button" hidden>Reconnect</button>
 </div>
 <div id="screen">
-  <div id="msg">Connecting to the desktop…</div>
+  <div id="msg">{% if not_built %}No desktop viewer: {{ not_built }}.{% else %}Connecting to the desktop…{% endif %}</div>
   <div id="clip" hidden>
     <div class="muted">The desktop's clipboard. Edit it and Send to paste there.</div>
     <textarea id="cliptext" spellcheck="false"></textarea>
     <div class="row"><button id="clipsend" type="button">Send to desktop</button><button id="clipclose" type="button">Close</button></div>
   </div>
 </div>
-<script type="module" src="/static/desk.js?v={{ asset_v }}"></script>
+{% if not not_built %}<script type="module" src="/static/desk.js?v={{ asset_v }}"></script>{% endif %}
 </body>
 </html>

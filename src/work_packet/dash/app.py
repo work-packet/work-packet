@@ -3324,8 +3324,11 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         if last.get("project"):
             back = "/p/%s" % urllib.parse.quote(last["project"]) + \
                 ("/%s" % last["wpid"] if last.get("wpid") else "")
+        # Without noVNC built the page can't load its script and would sit at
+        # "Connecting…": say why instead (a copy of the source without dash/vendor/).
         return await arender(request, "desk.html", key=k, back=back,
-                      title=desktop.label(h, k, ide_backend.target(k)))
+                      title=desktop.label(h, k, ide_backend.target(k)),
+                      not_built=None if vendored.built("novnc") else vendored.NOT_BUILT)
 
     async def desk_state(request):
         from . import desk

@@ -439,6 +439,13 @@ def test_desk_page_state_and_bridge(tmp_path, monkeypatch):
     try:
         c, be, origin, tok = _web_client(h, tmp_path)
         try:
+            from work_packet.dash import vendored
+            # noVNC not built (an install from a copy without dash/vendor/): say so, no script
+            monkeypatch.setattr(vendored, "built", lambda lib, m=None: False)
+            r = c.get("/desk/%s/" % be.key)
+            assert r.status_code == 200 and "/static/desk.js" not in r.text
+            assert "Connecting to the desktop" not in r.text and "build.mjs" in r.text
+            monkeypatch.setattr(vendored, "built", lambda lib, m=None: lib == "novnc")
             r = c.get("/desk/%s/" % be.key)
             assert r.status_code == 200 and 'data-key="%s"' % be.key in r.text
             assert "/static/desk.js" in r.text and tok in r.text
