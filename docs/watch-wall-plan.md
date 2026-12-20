@@ -48,7 +48,7 @@ I recommend A. B is a fallback for "too many tiles". C could come later as a sec
 - **Auto mode** is **on by default** and can be switched off in the header.
   - It includes every running packet, plus every packet that is waiting on me.
   - Packets I watch explicitly stay even when idle.
-  - Packets added by auto mode drop off 10 min after they stop running, unless I pin them (eye icon on the tile).
+  - Packets added by auto mode drop off 10 min after they stop running, unless I pin them (eye icon on the tile). A project stays as long as the runner will take one of its packets again (RUNNABLE or SLEEPING, not being paused): between steps, waiting on a retry or a wake. A sleeping tile shows its scheduled resume, e.g. `wakes 14:05 (in 2h 5m)`.
 - **Finished packets I watch stay** on the wall as a grey "result tile" until I remove them (× on the tile, or "clear finished" in the header). See "Finished packets" below.
 - A per-user set stored on the server is left for later. It is only needed if the same set should follow me across browsers.
 
@@ -234,7 +234,7 @@ Files:
 
 Where it differs from the design above:
 - **A tile is a project, not a wpid.** The set holds project names (`/watch?w=fw-wb-dma-s5,…`). A tile follows the project's running packet, else its root, the same way the board card does.
-- **Auto mode** takes running projects, projects asking a question, and anything that stopped in the last 10 min. Finished work waiting for review is left out: on a real home it was ten grey tiles that crowded out the live ones.
+- **Auto mode** takes running projects, projects asking a question, projects with a packet due to run again (RUNNABLE or SLEEPING and not being paused), and anything that stopped in the last 10 min. Finished work waiting for review is left out: on a real home it was ten grey tiles that crowded out the live ones.
 - **A sub-agent call** (`Agent`/`Task` tool still open) counts as agent activity ("sub-agent: <description>"), not process.
 - **CPU %** leaves out the model's own process (the root PID), so it measures the tools. It needs two passes, so a new tile shows no figure for about 10 s. Passes are at most every 9 s (`SCAN_S`), whatever the number of open walls.
 - **No `procs=` parameter or feed cursors yet.** Phase 1 tiles need only the CPU total and the last event, so `/watch.json` returns those; the per-process list and cursors come with detail tiles (phase 2).

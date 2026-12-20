@@ -15,7 +15,7 @@ import time
 from datetime import datetime
 from urllib.parse import quote
 
-from .. import clock, frontmatter, layout, procs as procs_mod, questions
+from .. import clock, frontmatter, layout, procs as procs_mod, questions, views
 from ..packet import Packet
 from . import data
 
@@ -32,14 +32,17 @@ SUBAGENT = ("Agent", "Task")   # a tool call that is the agent at work, in a sub
 
 def auto(cards, now):
     """The projects auto mode puts on the wall: running, asking you something,
-    or stopped less than ``AUTO_KEEP_S`` ago. (Finished work waiting for your
-    review is not: Home lists it, and it would crowd out what is live.)"""
+    due to run again (a packet RUNNABLE or SLEEPING that is not being paused:
+    between steps, waiting on a retry or a wake), or stopped less than
+    ``AUTO_KEEP_S`` ago. (Finished work waiting for your review is not: Home
+    lists it, and it would crowd out what is live.)"""
     out = []
     for c in cards:
         end = c.get("last_end")
         recent = end is not None and (now - end).total_seconds() < AUTO_KEEP_S
         asking = (c.get("root") or {}).get("state") == "NEEDS_INPUT"
-        if c.get("running") or asking or recent:
+        again = c.get("lifecycle", "open") == "open" and (c.get("pausable") or 0) > 0
+        if c.get("running") or asking or again or recent:
             out.append(c["name"])
     return out
 
@@ -164,6 +167,10 @@ def prepare(c, e, now):
             "done": ol["done"], "total": ol["total"], "bar": _bar(ol["entries"]),
             "current": next((i["title"] for i in ol["entries"] if i.get("current")), None)},
     })
+    wake = data._ts(meta.get("wake_at")) if not lz and meta.get("state") == "SLEEPING" else None
+    if wake is not None:
+        t["wake_at"] = wake.timestamp()
+        t["wake"] = wake_text(wake, now, data._zone(e["path"]))
     if t["state"] in FINISHED or (not lz and meta.get("state") == "PAUSED" and root.get("stopped")):
         t["result"] = _result(c, meta, st, ol)
     spec = None
@@ -175,6 +182,16 @@ def prepare(c, e, now):
             pid = None
         spec = (pid, wpid, lz.get("step"))
     return t, spec
+
+
+def wake_text(wake, now, tz):
+    """``wakes 14:30 (in 2h 5m)``: a sleeping packet's scheduled resume, in the
+    project's zone; the date too when it is not today."""
+    loc = wake.astimezone(tz)
+    today = datetime.fromtimestamp(now, tz).date()
+    at = loc.strftime("%H:%M" if loc.date() == today else "%a %d %b %H:%M")
+    left = wake.timestamp() - now
+    return "wakes %s (%s)" % (at, "due" if left < 60 else views.relative(left))
 
 
 def _result(c, meta, st, ol):
@@ -208,7 +225,7 @@ def kind(t, cpu=None):
         k = {"COMPLETED": "done", "FAILED": "failed", "RUNNABLE": "queued",
              "SLEEPING": "sleeping"}.get(st, "idle")
         t["kind"] = k
-        t["text"] = t.get("ball") or st.lower()
+        t["text"] = t.get("wake") or t.get("ball") or st.lower()
     elif t.get("pending") in SUBAGENT:
         t["kind"] = "agent"
         t["text"] = "sub-agent" + (": %s" % t["pending_label"] if t.get("pending_label") else "")

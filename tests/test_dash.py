@@ -751,3 +751,41 @@ def test_wall_activity_kind():
     assert wall.kind({"state": "NEEDS_INPUT", "questions": 2})["text"] == \
         "waiting on you · 2 questions"
     assert wall.kind({"state": "RUNNABLE", "ball": "queued"})["kind"] == "queued"
+
+
+def test_wall_auto_keeps_what_runs_again():
+    """Auto mode keeps a project whose packets the runner will take again
+    (between steps, a retry, a wake) however long ago its last step ended."""
+    from datetime import datetime, timedelta, timezone
+    from work_packet.dash import wall
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
+    old = now - timedelta(hours=3)
+    cards = [
+        {"name": "queued", "last_end": old, "pausable": 1, "lifecycle": "open"},
+        {"name": "pausing", "last_end": old, "pausable": 0, "pausing": 1, "lifecycle": "open"},
+        {"name": "stopped", "last_end": old, "pausable": 0, "lifecycle": "open"},
+        {"name": "closed", "last_end": old, "pausable": 1, "lifecycle": "done"},
+        {"name": "fresh", "last_end": now - timedelta(minutes=2), "pausable": 0},
+    ]
+    assert wall.auto(cards, now) == ["queued", "fresh"]
+
+
+def test_watch_wall_sleeper_tile(tree, client):
+    """A sleeping project stays on the wall in auto mode and says when it resumes."""
+    d = client.get("/watch.json?auto=1").json()
+    assert "sleeping" in d["auto"] and "ready" in d["auto"]
+    t = next(x for x in d["tiles"] if x["name"] == "sleeping")
+    assert t["kind"] == "sleeping" and t["wake_at"] and t["text"].startswith("wakes ")
+
+
+def test_wall_wake_text():
+    from datetime import datetime, timedelta, timezone
+    from work_packet.dash import wall
+    utc = timezone.utc
+    now = datetime(2026, 12, 16, 12, 0, tzinfo=utc)
+    assert wall.wake_text(now + timedelta(hours=2, minutes=5), now.timestamp(), utc) == \
+        "wakes 14:05 (in 2h 5m)"
+    assert wall.wake_text(now + timedelta(days=2), now.timestamp(), utc) == \
+        "wakes Fri 18 Dec 12:00 (in 2d)"
+    assert wall.wake_text(now - timedelta(minutes=3), now.timestamp(), utc) == \
+        "wakes 11:57 (due)"
