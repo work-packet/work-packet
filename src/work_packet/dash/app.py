@@ -2345,7 +2345,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                 props = x.get("props") or []
                 x["parts"] = [dict(pt, p=props[pt["prop"]], acted=acted.get(
                                    "%s:%d" % (x.get("id"), props[pt["prop"]]["i"])))
-                              if "prop" in pt else pt for pt in replymd.parts(x, m)]
+                              if "prop" in pt else pt for pt in replymd.parts(x, m, home)]
         return await arender(request, "console_view.html", m=dict(m, page=_scope_href(m)), ev=ev,
                       scope=console.scope_of(_scope_href(m)), busy=agents.busy(m["id"]))
 
@@ -2360,7 +2360,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         from . import replymd
         m = agents.get(request.path_params["cid"]) if agents is not None else None
         want = request.query_params.get("path") or ""
-        p = replymd.resolve(m, want) if m is not None else None
+        p = replymd.resolve(m, want, home) if m is not None else None
         if p is None:
             return not_found(request, "file %s" % want)
         if os.path.isdir(p):
@@ -2409,7 +2409,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             return JSONResponse({"conv": None, "events": [], "agent": True})
         from . import replymd
         ev = await run_in_threadpool(
-            lambda: [replymd.wire(x, m) for x in agents.transcript(m["id"])])
+            lambda: [replymd.wire(x, m, home) for x in agents.transcript(m["id"])])
         return JSONResponse({"conv": dict({k: m[k] for k in ("id", "model", "title", "cwd")},
                                           access=m.get("access") or "ro"),
                              "events": ev, "busy": agents.busy(m["id"]), "agent": True})
@@ -2444,7 +2444,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             for ev in await run_in_threadpool(agents.transcript, cid):
                 if ev.get("t", 0) > since:
                     await ws.send_text(json.dumps(
-                        await run_in_threadpool(replymd.wire, ev, meta)))
+                        await run_in_threadpool(replymd.wire, ev, meta, home)))
             rx = asyncio.ensure_future(ws.receive())
             while True:
                 get = asyncio.ensure_future(queue.get())
@@ -2456,7 +2456,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                     rx = asyncio.ensure_future(ws.receive())
                     continue
                 await ws.send_text(json.dumps(
-                    await run_in_threadpool(replymd.wire, get.result(), meta)))
+                    await run_in_threadpool(replymd.wire, get.result(), meta, home)))
             rx.cancel()
         except (WebSocketDisconnect, RuntimeError, OSError):
             pass

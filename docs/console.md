@@ -80,8 +80,10 @@ over a WebSocket. The agent:
 
 Its replies show as Markdown (`dash/replymd.py`), rendered on the server with
 raw HTML escaped. Bare URLs become links. A file path it names, in text, in a
-code span or as a link target, becomes a link when the file exists inside the
-conversation's folders (its cwd or its project's). The link opens
+code span or as a link target, becomes a link when the file exists inside a
+folder the board knows: the conversation's cwd and project, the wpk home, and
+every registered project's folder (the agent's `Read` reaches all of these).
+A relative path is taken from the conversation's cwd. The link opens
 `/console/c/<id>/file?path=`, a read-only view limited to those folders:
 Markdown is formatted, other text is shown as it is. Every link opens a new tab,
 so the drawer keeps the conversation.

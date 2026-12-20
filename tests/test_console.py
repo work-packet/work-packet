@@ -637,6 +637,21 @@ def test_reply_file_page(tmp_path, fake):
     assert c.get("/console/c/nope/file?path=m.txt").status_code == 404
 
 
+def test_reply_links_into_any_project(tmp_path, fake):
+    # A board-wide conversation names files in a project's folder, outside its cwd.
+    import os
+    from work_packet.dash import replymd
+    e, pkt = _new("a")
+    folder = replymd.roots({"cwd": str(tmp_path / "nowhere")})
+    target = os.path.join(e["path"], "notes.md")
+    with open(target, "w") as fp:
+        fp.write("x\n")
+    meta = {"id": "c1", "cwd": os.environ["WPK_HOME"], "project_dir": None}
+    h = replymd.render("see `%s`, and %s" % (target, "/etc/hostname"), meta)
+    assert h.count("/console/c/c1/file?path=") == 1 and "notes.md</code></a>" in h
+    assert os.path.realpath(e["path"]) in folder
+
+
 def replymd_href(m, p):
     from work_packet.dash import replymd
     return replymd.file_href(m, str(p)).replace("&", "&amp;")
