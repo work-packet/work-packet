@@ -251,7 +251,8 @@ def cmd_start(args) -> int:
     made = []
     for r in recipes:
         try:
-            plan = starters.make(r, progress=_new_progress(sys.stderr))
+            plan = starters.make(r, progress=_new_progress(sys.stderr),
+                                 keep_failed=getattr(args, "keep_on_fail", False))
         except (starters.StartError, OSError) as e:
             if made:
                 print("wpk: made %s before this failed" % ", ".join(m["name"] for m in made),
@@ -260,6 +261,12 @@ def cmd_start(args) -> int:
         out = _made(plan, r, args.open)
         made.append(out)
         say("Created %s: the card is %s" % (plan.name, layout_card(plan)))
+        bad = starters.setup_failure(plan)
+        if bad:
+            out["setup_failed"] = bad
+            print("wpk: %s: dependencies failed; kept, held, to fix by hand in %s "
+                  "(see %s): %s" % (plan.name, starters.folder_of(r), starters.FAILURE_INPUT,
+                                    bad["error"]), file=sys.stderr)
         if out.get("open_url"):
             say("Open it: %s" % out["open_url"])
         elif out.get("open_note"):
@@ -2921,6 +2928,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--open", choices=("ide-web", "ide-desktop"),
                    help="yours to work on in VS Code: the objective waits as the first "
                    "session's kickoff, and the result has a link that opens it")
+    p.add_argument("--keep-on-fail", action="store_true",
+                   help="if the repo clones but its dependencies fail, keep it as a held "
+                   "packet to fix by hand, instead of removing it")
     p.add_argument("--dry-run", action="store_true", help="say what it would do")
     p.add_argument("--json", action="store_true",
                    help="machine-readable: with --dry-run the recipes and what they would do; "

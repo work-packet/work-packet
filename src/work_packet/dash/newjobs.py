@@ -28,10 +28,12 @@ class CreateJobs:
         self.jobs = {}                # id -> job dict
         self.subs = {}                # id -> [(loop, queue)]
 
-    def start(self, recipe, folder, finish, h=None, on_done=None):
+    def start(self, recipe, folder, finish, h=None, on_done=None, keep_failed=False):
         """Make ``recipe`` in a thread; ``finish(plan)`` gives the page to go to
         once it is made; ``on_done(ev)`` gets the last event (``done``). Returns
-        the job id. Raises ValueError while another job makes the same folder."""
+        the job id. Raises ValueError while another job makes the same folder.
+        ``keep_failed``: as ``starters.make``; the ``done`` event then has
+        ``setup_failed`` and the packet is made, held, to fix by hand."""
         from .. import progress, starters
         with self.lock:
             for j in self.jobs.values():
@@ -48,9 +50,14 @@ class CreateJobs:
         def run():
             try:
                 with job["_cancel"].on():
-                    plan = starters.make(recipe, h, progress=lambda ev: self.emit(jid, ev))
+                    plan = starters.make(recipe, h, progress=lambda ev: self.emit(jid, ev),
+                                         keep_failed=keep_failed)
                 url = finish(plan)
                 done = {"k": "done", "ok": True, "url": url, "name": plan.name}
+                bad = starters.setup_failure(plan)
+                if bad:
+                    done.update(setup_failed=bad["failed"], error=bad["error"],
+                                folder=folder, input=starters.FAILURE_INPUT)
             except progress.Cancelled:
                 done = {"k": "done", "ok": False, "cancelled": True,
                         "error": "Cancelled: nothing was created."}

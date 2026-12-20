@@ -398,6 +398,7 @@ class _Report:
 
     def __init__(self, progress):
         self.progress, self.cur, self.t0 = progress, None, 0.0
+        self.failed = None            # the step that failed, if one did
 
     def emit(self, **ev):
         if self.progress is not None:
@@ -409,6 +410,8 @@ class _Report:
 
     def finish(self, state, **kw):
         if self.cur is not None:
+            if state == "fail":
+                self.failed = self.cur
             self.emit(k="step", id=self.cur, state=state,
                       secs=round(time.monotonic() - self.t0, 1), **kw)
             self.cur = None
@@ -504,10 +507,19 @@ def _clone(rep, folder, clone, h):
                 _git(folder, *a)
 
 
-def make(recipe, h=None, progress=None):
+FAILURE_INPUT = "setup-failure.md"
+
+
+def make(recipe, h=None, progress=None, keep_failed=False):
     """Make the packet. Returns the project Plan. Nothing is left on a failure:
     a clone made here is removed. ``progress`` gets each step and what its
-    commands print, as events (``_Report``)."""
+    commands print, as events (``_Report``).
+
+    ``keep_failed``: when the repo cloned but its dependencies failed (the
+    ``deps`` step), keep the clone and make the packet anyway, held, with
+    ``origin.setup_failed = "deps"`` (and ``setup_error``) and the error as the
+    input ``setup-failure.md``, so you can open it and fix it by hand
+    (docs/clone-recovery-plan.md). ``setup_failure(plan)`` says so."""
     from .. import fsutil, project, registry, setup
     from ..packet import Packet
     preview(recipe, h)                # every refusal before anything is made
@@ -516,15 +528,24 @@ def make(recipe, h=None, progress=None):
     copy, clone = _setup_copy(r, h)
     extra = _extra(r, copy, h)
     rep = _Report(progress)
-    made = None
+    made = failure = None
     try:
         if clone:
             made = "new" if not os.path.lexists(folder) else "empty"
-            _clone(rep, folder, clone, h)
+            try:
+                _clone(rep, folder, clone, h)
+            except setup.SetupError as e:
+                if not (keep_failed and rep.failed == "deps"
+                        and os.path.isfile(os.path.join(folder, "ivpm.yaml"))):
+                    raise
+                failure = _kept_failure(str(e))
+                rep.emit(k="kept", folder=folder, step="deps")
             extra["origin"] = dict(extra.get("origin") or {}, made="new")
+            if failure:
+                extra["origin"].update(setup_failed="deps", setup_error=failure["error"])
         with rep.step("files", "Packet files"):
             obj = r.get("objective") or None
-            held = r["hold"] or not obj
+            held = r["hold"] or not obj or bool(failure)
             plan = project.new(r["name"], None if held else obj, path=folder,
                                model=r.get("model"), extra=extra, packet=True, h=h)
             if held and obj:
@@ -533,6 +554,9 @@ def make(recipe, h=None, progress=None):
             root = Packet(layout.run_dir(plan.path, plan.root))
             for i in r.get("inputs") or []:
                 fsutil.atomic_write(os.path.join(root.state_dir, i["name"]), i["text"])
+            if failure:
+                fsutil.atomic_write(os.path.join(root.state_dir, FAILURE_INPUT),
+                                    failure["text"])
             for src, dst in _copies(r, folder):
                 if os.path.isdir(src):
                     shutil.copytree(src, dst, symlinks=True)
@@ -549,6 +573,38 @@ def make(recipe, h=None, progress=None):
         _undo(folder, made, rep)
         raise
     return plan
+
+
+def _kept_failure(msg, tail=60):
+    """The error of a dependency fetch that failed, kept with the packet."""
+    lines = msg.strip().splitlines()
+    head, body = (lines[0], lines[1:]) if lines else ("dependencies failed", [])
+    body = body[-tail:]
+    text = ("# Setup failed: the dependencies were not all fetched\n\n"
+            "The repo was cloned, but fetching its dependencies (ivpm) failed. The\n"
+            "clone was kept so the workspace can be fixed by hand: find what failed\n"
+            "below, fix it (the dependency's URL or access, a branch, ivpm.yaml), and\n"
+            "run `ivpm update` in the packet folder until it completes. The packet is\n"
+            "held until you release it.\n\n"
+            "    %s\n\n```\n%s\n```\n" % (head, "\n".join(body)))
+    errs = [ln.strip() for ln in body if "error" in ln.lower()] or \
+        [ln.strip() for ln in body if ln.strip()]
+    return {"error": (errs[-1] if errs else head)[:500], "text": text}
+
+
+def setup_failure(proj):
+    """``{"failed": step, "error": text}`` if the packet at ``proj`` (a folder,
+    or a Plan) was kept after its setup failed (``make(keep_failed=True)``),
+    else None."""
+    from .. import project
+    try:
+        d = project.load_project(getattr(proj, "path", proj))
+    except project.ProjectError:
+        return None
+    o = d.get("origin") or {}
+    if not o.get("setup_failed"):
+        return None
+    return {"failed": o["setup_failed"], "error": o.get("setup_error", "")}
 
 
 def _copies(r, folder):

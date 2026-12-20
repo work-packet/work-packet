@@ -221,6 +221,20 @@
   function finish(d) {
     clearInterval(timer);
     $(".nj-cancel").hidden = true;
+    if (d.ok && d.setup_failed) {     // cloned; its dependencies failed: kept, held
+      $(".nj-title").textContent = "Created " + (d.name || "") + ", but its dependencies failed";
+      $(".nj-activity").textContent = "";
+      var w = $(".nj-error");
+      w.textContent = d.error + "\n\nThe clone was kept as a held packet so you can fix it: " +
+        "open it, fix what failed, and run `ivpm update` in " + d.folder + ". The error is " +
+        "its input " + d.input + ". If you don't want it, remove it from its page.";
+      w.hidden = false;
+      $(".nj-raw").open = true;
+      var a = el("a", "btn", "Open it to fix");
+      a.href = d.url;
+      w.parentNode.insertBefore(a, w.nextSibling);
+      return;
+    }
     if (d.ok) {
       $(".nj-title").textContent = "Created " + (d.name || "");
       $(".nj-activity").textContent = "opening it…";

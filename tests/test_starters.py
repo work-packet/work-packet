@@ -543,6 +543,39 @@ def test_a_failed_ivpm_update_leaves_nothing(home, source, tmp_path, fake_ivpm, 
     assert not (tmp_path / "t" / "dv-solve").exists()
 
 
+@pytest.mark.parametrize("tool", ["ivpm", "git"])
+def test_keep_failed_keeps_a_clone_whose_dependencies_failed(home, source, tmp_path,
+                                                             fake_ivpm, monkeypatch, tool):
+    _ivpm_source(source)
+    monkeypatch.setenv("IVPM_FAIL", "1")
+    r = starters.from_values("clone", {"clone": str(source), "dir": str(tmp_path / "t")})
+    r["clone"]["tool"] = tool
+    seen = []
+    plan = starters.make(r, progress=seen.append, keep_failed=True)
+    folder = tmp_path / "t" / "dv-solve"
+    assert plan.path.startswith(str(folder)) and (folder / "ivpm.yaml").exists()
+    assert ("deps", "fail") in [(e["id"], e["state"]) for e in seen if e["k"] == "step"]
+    assert not any(e["k"] == "undo" for e in seen)
+    assert {"k": "kept", "folder": str(folder), "step": "deps"} in seen
+    bad = starters.setup_failure(plan)
+    assert bad["failed"] == "deps" and "no route to host" in bad["error"]
+    from work_packet import layout, project
+    from work_packet.packet import Packet
+    root = Packet(layout.run_dir(plan.path, plan.root))
+    text = open(os.path.join(root.state_dir, starters.FAILURE_INPUT)).read()
+    assert "no route to host" in text and "ivpm update" in text
+    assert project.held_for_setup(root.load_status()[0])
+
+
+def test_keep_failed_still_removes_a_clone_that_failed_itself(home, tmp_path, fake_ivpm):
+    r = starters.from_values("clone", {"clone": str(tmp_path / "nosuch"),
+                                       "dir": str(tmp_path / "t")})
+    r["clone"]["tool"] = "git"
+    with pytest.raises(starters.StartError):
+        starters.make(r, keep_failed=True)
+    assert not (tmp_path / "t" / "nosuch").exists()
+
+
 # --- the clone tool and progress (dash-create-progress-design.md) -----------------------
 
 def _make(r):
@@ -741,9 +774,21 @@ def test_dash_create_runs_as_a_job(home, source, tmp_path, fake_ivpm):
         assert r.status_code == 400 and "already registered" in r.json()["error"]
 
 
+def _clone_fails(rep, folder, clone, h):
+    """``starters._clone`` failing in its clone step, half a clone made."""
+    from work_packet import setup
+    os.makedirs(folder)
+    rep.begin("clone", "Clone")
+    rep.finish("fail", note="no route to host")
+    raise setup.SetupError("ivpm clone failed:\nno route to host")
+
+
 def test_dash_create_job_failure(home, source, tmp_path, fake_ivpm, monkeypatch):
+    """The repo itself does not clone: nothing is kept (a failed dependency
+    fetch is: test_dash_create_job_keeps_a_clone_whose_dependencies_failed)."""
     _ivpm_source(source)
     monkeypatch.setenv("IVPM_FAIL", "1")
+    monkeypatch.setattr(starters, "_clone", _clone_fails)
     c, token, base = _guarded()
     hdr = {"origin": base, "x-csrf-token": token, "accept": "application/json"}
     with c:
@@ -762,6 +807,26 @@ def test_dash_create_job_failure(home, source, tmp_path, fake_ivpm, monkeypatch)
                 s.receive_text()
             assert ex.value.code == 1008
     assert c.get("/new/job/nosuch/log").status_code == 404
+
+
+def test_dash_create_job_keeps_a_clone_whose_dependencies_failed(home, source, tmp_path,
+                                                                 fake_ivpm, monkeypatch):
+    """You are watching the Create page: a failed dependency fetch keeps the
+    clone as a held packet to open and fix (docs/clone-recovery-plan.md)."""
+    _ivpm_source(source)
+    monkeypatch.setenv("IVPM_FAIL", "1")
+    c, token, base = _guarded()
+    hdr = {"origin": base, "x-csrf-token": token, "accept": "application/json"}
+    with c:
+        r = c.post("/new", data={"starter": "clone", "clone": str(source), "clone_tool": "ivpm",
+                                 "dir": str(tmp_path / "t"), "action": "create",
+                                 "csrf": token}, headers=hdr)
+        got = _job_events(c, token, base, r.json()["ws"])
+        d = got[-1]
+        assert d["ok"] and d["setup_failed"] == "deps" and d["url"]
+        assert "no route to host" in d["error"]
+        assert not any(e["k"] == "undo" for e in got)
+        assert d["folder"] == str(tmp_path / "t" / "dv-solve")
 
 
 def test_dash_create_job_cancel(home, source, tmp_path, fake_ivpm, monkeypatch):

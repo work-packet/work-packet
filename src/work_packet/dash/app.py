@@ -2692,7 +2692,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                                 preview=lines, recipe=r)
             if bg:
                 await run_in_threadpool(starters.preview, r, home)   # refusals, at once
-                jid = jobs.start(r, starters.folder_of(r, home), lambda plan: made(plan, start), home)
+                jid = jobs.start(r, starters.folder_of(r, home), lambda plan: made(plan, start), home,
+                                 keep_failed=True)   # you are watching: keep it to fix
                 return JSONResponse({"job": jid, "ws": "/new/job/%s/ws" % jid,
                                      "log": "/new/job/%s/log" % jid})
             plan = await run_in_threadpool(starters.make, r, home)
