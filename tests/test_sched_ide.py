@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import signal
 import sys
 import threading
@@ -32,12 +33,53 @@ def home(fake, tmp_path, monkeypatch):
     monkeypatch.setenv("WPK_HOME", h)
     monkeypatch.chdir(tmp_path)
     yield h
+    # SIGKILL, as the dispatcher's hard cancel does: the wrapper cannot pass it
+    # on, so this checks that the servers die with their wrappers anyway.
     for r in jobs.all(h):
         if r.ref and r.backend == "local":
             try:
                 os.killpg(int(r.ref.split(":")[0]), signal.SIGKILL)
             except (ProcessLookupError, PermissionError, ValueError):
                 pass
+    leaked = _reap_servers(tmp_path / "pids")
+    shutil.rmtree(h, ignore_errors=True)
+    assert not leaked, "IDE servers outlived their jobs: %s" % leaked
+
+
+def _running(pid, marker):
+    """``pid`` is running and its command line has ``marker`` (not a zombie,
+    not a reused pid)."""
+    try:
+        with open("/proc/%d/cmdline" % pid, "rb") as fp:
+            return marker.encode() in fp.read()
+    except OSError:
+        return False
+
+
+def _reap_servers(pids, wait=10):
+    """The fake_ide servers this test started that are still running ``wait``
+    seconds after their jobs were killed; those are killed, with each one's
+    sleeping child."""
+    try:
+        with open(pids) as fp:
+            started = [[int(x) for x in ln.split()] for ln in fp if ln.strip()]
+    except FileNotFoundError:
+        return []
+    servers = [s[0] for s in started]
+    end = time.monotonic() + wait
+    while any(_running(p, "fake_ide.py") for p in servers) and time.monotonic() < end:
+        time.sleep(0.1)
+    leaked = [p for p in servers if _running(p, "fake_ide.py")]
+    for p in leaked:
+        try:
+            os.killpg(p, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    for s in started:                   # a server stopped with SIGTERM leaves its child behind
+        for c in s[1:]:
+            if _running(c, "time.sleep(600)"):
+                os.kill(c, signal.SIGKILL)
+    return leaked
 
 
 def config(h, **sched):

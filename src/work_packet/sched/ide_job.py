@@ -29,6 +29,7 @@ import tempfile
 import time
 
 from .. import fsutil
+from ..model import parent_death_hook
 
 LOCAL_ONLY_BAD = fsutil.NETWORK_FS
 fstype = fsutil.fstype
@@ -176,6 +177,8 @@ def local_dir(environ=None, mountinfo="/proc/self/mountinfo", prefix="wpk-ide-")
 
 
 def _stop_group(p, sig):
+    if p is None:
+        return
     try:
         os.killpg(p.pid, sig)
     except ProcessLookupError:
@@ -194,12 +197,20 @@ def run_tcp(d, rest, started):
     port = free_port()
     cmd = [a.replace("{port}", str(port)) for a in rest]
     endpoint = os.path.join(d, "endpoint")
-    p = started(cmd)
+    p = None
+    stopping = False
 
     def stop(signum, frame):
+        nonlocal stopping
+        stopping = True
         _stop_group(p, signal.SIGTERM)
+    # Before the server starts: a SIGTERM while started() runs must not kill
+    # this wrapper with the default action and leave the server running.
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    p = started(cmd)
+    if stopping:                # stopped while it was starting
+        _stop_group(p, signal.SIGTERM)
     try:
         while p.poll() is None and not listening(port):
             time.sleep(0.1)
@@ -223,15 +234,21 @@ def run_mtls(d, rest, started):
     ld = local_dir()
     sock = os.path.join(ld, "s")
     cmd = [a.replace("{sock}", sock) for a in rest]
-    server = started(cmd)
-    relay = None
+    server = relay = None
+    stopping = False
 
     def stop(signum, frame):
+        nonlocal stopping
+        stopping = True
         _stop_group(server, signal.SIGTERM)
         if relay is not None and relay.poll() is None:
             relay.terminate()
+    # Before the server starts, as in run_tcp.
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    server = started(cmd)
+    if stopping:
+        _stop_group(server, signal.SIGTERM)
     try:
         while server.poll() is None and not os.path.exists(sock):
             time.sleep(0.1)
@@ -296,7 +313,12 @@ def main(argv):
         """Start the server; with ``--launch``, tell the launch and watch its sessions."""
         from .. import ide_launch
         env = ide_launch.server_env(lid, key)
-        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, start_new_session=True, env=env)
+        # Its own session, so a stop reaches its whole group. That also puts it
+        # out of reach of a stop sent to this wrapper's group, so if this
+        # wrapper is SIGKILLed (KILL_AFTER_S, a test's teardown) the kernel
+        # sends the server SIGTERM, as a normal stop would.
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, start_new_session=True, env=env,
+                             preexec_fn=parent_death_hook(signal.SIGTERM))
         if lid:
             try:
                 ide_launch.update(home, key, lid, host=socket.gethostname(), pid=p.pid)
