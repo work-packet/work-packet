@@ -109,6 +109,10 @@ def test_the_store_outlives_the_session_list(tmp_path):
 def test_model_prices(tmp_path, monkeypatch):
     assert cost.model_price("claude-opus-5-5")["input"] == 4.0      # before claude-opus-5*
     assert cost.model_price("claude-opus-5")["input"] == 5.0
+    assert cost.model_price(schema.CONFIG_DEFAULTS["model"])["input"] == 4.0
+    assert cost.model_price("claude-fable-5-2")["input"] == 8.0
+    assert cost.model_price("claude-sonnet-5-6")["cache_read"] == 0.1
+    assert cost.model_price("claude-sonnet-5")["cache_read"] == 0.2
     assert cost.model_price("gpt-5.5") is None
     home = tmp_path / "home"
     home.mkdir()

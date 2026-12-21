@@ -112,10 +112,11 @@ MODELS = (
     ("opus", "opus: the newest Opus"),
     ("sonnet", "sonnet: the newest Sonnet"),
     ("haiku", "haiku: the newest Haiku"),
-    ("claude-fable-5-1", "Fable 5.1"),
+    ("claude-fable-5-2", "Fable 5.2"),
+    ("claude-opus-5-6", "Opus 5.6"),
     ("claude-opus-5-5", "Opus 5.5"),
-    ("claude-sonnet-5", "Sonnet 5"),
-    ("claude-haiku-4-5-20251001", "Haiku 4.5"),
+    ("claude-sonnet-5-6", "Sonnet 5.6"),
+    ("claude-haiku-5-5", "Haiku 5.5"),
 )
 
 
