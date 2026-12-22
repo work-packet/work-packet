@@ -32,6 +32,8 @@ STEP = ("start", "end", "harness", "model", "profile", "exit_code", "timed_out",
 def who(by):
     """``wpk``, ``packet`` (an agent for another packet) or ``owner``: never a name."""
     from . import checkin
+    if str(by or "").startswith("parent:"):      # it decided for the owner (upward.py)
+        return "packet"
     if checkin.automatic(by):
         return "wpk"
     return "packet" if str(by or "").startswith("packet:") else "owner"
@@ -182,7 +184,8 @@ def waits(events):
             open_.pop(p, None)
             if e.get("state") in ("NEEDS_INPUT", "FAILED", "COMPLETED"):
                 open_[p] = (e["state"], e["t"])
-        elif e.get("type") == "handoff" or e.get("op") in ("resume", "reopen", "closed"):
+        elif e.get("type") == "handoff" or e.get("op") in ("resume", "reopen", "closed",
+                                                                  "done"):
             if p in open_ and e.get("by") == "owner":
                 st, t = open_.pop(p)
                 out.append((p, st, _hours(t, e["t"])))
@@ -220,4 +223,10 @@ def report(where, top):
                 what, len(hs), _median(hs), max(hs)))
         if left:
             out.append("still waiting %s: %d" % (what, left))
+    acts = [e for e in events if e.get("by") == "packet"]
+    ok = sum(e.get("op") == "done" for e in acts)
+    back = sum(e.get("type") == "handoff" and bool(e.get("batch")) for e in acts)
+    if ok or back:
+        out.append("parents accepted %d and returned %d; you reopened %d finished packets" % (
+            ok, back, sum(e.get("op") == "reopen" and e.get("by") == "owner" for e in events)))
     return "\n".join(out)

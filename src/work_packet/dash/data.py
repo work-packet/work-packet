@@ -266,6 +266,7 @@ def tree(entry, now=None):
             # the person's facts (docs/collaboration.md §4.1); views derive the rest
             "lifecycle": meta.get("lifecycle"), "autonomy": meta.get("autonomy"),
             "review": meta.get("review"), "owner": meta.get("owner"),
+            "with_parent": meta.get("with_parent"),
             "running": running(pkt, now),
             "steps": st, "cost_usd": sum(s["cost_usd"] or 0 for s in st), "path": pkt.path,
         })
@@ -564,7 +565,8 @@ def card(entry, now=None, nodes=None):
         held = setup_summary(entry)
     unread = None
     # An archived project (its run gone, read from the history store) is never new.
-    if root and root.get("stopped") and not live and not archived.is_archived(entry) and not any(
+    if root and root.get("stopped") and not live and not views.with_parent(root) \
+            and not archived.is_archived(entry) and not any(
             n["state"] in ("RUNNABLE", "SLEEPING") for n in nodes):
         at = max(t for t in (root["stopped"], last) if t)
         if not root.get("seen") or root["seen"] < at:
@@ -743,6 +745,8 @@ def _board(h, now, rows):
     names = [b["name"] for b in registry.boards(h)]
     home_sig = _home_sig(h)
     for e in archived.entries(h):
+        if e.get("frozen"):             # with its project, off every board (ptree.py)
+            continue
         on = registry.board_of(e, names)
         if not os.path.isdir(e["path"]):
             broken.append({"name": e["name"], "board": on, "why": "%s is missing" % e["path"]})
@@ -2388,6 +2392,8 @@ def review_load(h=None, now=None):
     now = now or clock.now()
     stops = []
     for e in archived.entries(h):
+        if e.get("frozen"):
+            continue
         try:
             meta, _ = Packet(layout.run_dir(e["path"], e["root"])).load_status()
         except (OSError, frontmatter.FrontMatterError, KeyError, TypeError):

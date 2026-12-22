@@ -25,7 +25,7 @@ import logging
 import os
 
 from . import (clock, executor, frontmatter, fsutil, journal, layout, lease, lineage, notes,
-               presence, questions, registry, schema)
+               presence, questions, registry, schema, views)
 from .packet import Packet
 
 log = logging.getLogger(__name__)
@@ -50,8 +50,9 @@ in the plan go in the plan; others go in `follow_ups:`.
 requests the owner has approved, ask the owner, wait for what is still out, or finish. \
 Something the approved plan does not name is a question for the owner, not yours to start.
 
-A sub-packet's question is for the owner, who sees it on the board. Don't answer it. If you \
-know something that packet lacks, send it with `wpk note <packet> -m "..."`.
+Under "Waiting for your decision", if the prompt has it: accept or return that work, and \
+answer those questions, as it says. Any other question of a sub-packet is for the owner, who sees \
+it on the board. Don't answer it. If you know something that packet lacks, send it with `wpk note <packet> -m "..."`.
 
 Do no other work in this step. First line of the summary: what came back, and what happens \
 next.
@@ -137,14 +138,17 @@ def text(entry, pkt, meta):
     st, name = meta["state"], entry["name"]
     where = os.path.join(pkt.path, "report.md")
     if st == "NEEDS_INPUT":
-        out = ["Sub-packet %s has a question for the owner:" % name]
+        yours = views.with_parent(meta)
+        out = ["Sub-packet %s has a question%s:" % (name, "" if yours else " for the owner")]
         for q in questions.of_packet(pkt):
             out.append("- %s" % q["q"])
             if q.get("recommend"):
                 out.append("  It recommends: %s" % q["recommend"])
         if len(out) == 1:
             out.append("- %s" % (meta.get("reason") or "(not given)"))
-        out.append("The owner answers it on the board. Its folder: %s" % pkt.path)
+        out.append("%s Its folder: %s" % (
+            'Look at it first: see "Waiting for your decision".' if yours else
+            "The owner answers it on the board.", pkt.path))
         return _clip("\n".join(out), notes.TEXT_MAX - 100)
     if st == "PAUSED":
         return "Sub-packet %s was stopped by a limit: %s. Its folder: %s" % (
@@ -179,6 +183,7 @@ class _Tree:
         self.by_name = {e["name"]: e for e in self.entries}
         roots = {e["root"]: e for e in self.entries}
         self.up, self.kids, self._status = {}, {}, {}
+        self.lost = {}                  # a parent that is gone (its wpid): its sub-packets
         for e in self.entries:
             w = lineage.parent_wpid(fsutil.cached(
                 os.path.join(e["path"], "project.toml"), lambda _p, e=e: lineage.origin(e),
@@ -190,6 +195,8 @@ class _Tree:
             if p is not None and p["name"] != e["name"]:
                 self.up[e["name"]] = p
                 self.kids.setdefault(p["name"], []).append(e)
+            elif p is None:
+                self.lost.setdefault(w, []).append(e)
 
     def root(self, e):
         return Packet(layout.run_dir(e["path"], e["root"]))
@@ -231,6 +238,8 @@ def _owner_acts(records):
     for r in records:
         if r.get("type") == "handoff" or (r.get("type") == "admin" and r.get("op") in (
                 "resume", "wake", "reopen")):
+            if str(r.get("by") or "").startswith("parent:"):
+                continue                # its parent, not you (upward.py)
             if r.get("by") == BY:
                 n += 1
             elif not automatic(r.get("by")):
@@ -317,8 +326,11 @@ def sync(h=None):
         except Exception:               # noqa: BLE001 - one packet must not stop the rest
             log.exception("check-in: reporting %s", name)
     _keep(stopped, h)
+    from . import ptree
     for e in tree.entries:
         try:
+            if ptree.held(e, h):
+                continue                # when it is released
             msg = _wake(tree, e, began, h)
         except Exception:               # noqa: BLE001
             log.exception("check-in: %s", e["name"])

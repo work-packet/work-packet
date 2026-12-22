@@ -11,7 +11,7 @@ import os
 from .. import clock, fsutil, registry, schema
 from .config import sched_dir
 
-TYPES = ("mode", "prio", "hold", "size", "next", "submitted", "started", "finished",
+TYPES = ("mode", "prio", "hold", "tree", "size", "next", "submitted", "started", "finished",
          "lost", "cancelled", "pending_long", "gate", "backend_down", "backend_up",
          "wpkd_start", "wpkd_stop", "grant_expired", "adopted", "cap", "stuck")
 SYSTEM = "wpkd"            # ``by`` of what the dispatcher does by itself

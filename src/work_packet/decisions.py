@@ -24,13 +24,14 @@ from . import clock, fsutil, journal, layout, lineage, questions, registry, sche
 DIR = os.path.join("docs", "dev")
 FILE, PREDICTIONS, CHARTER = "decisions.md", "predictions.jsonl", "charter.md"
 UNSORTED = "unsorted"
+PARENT = "parent"                       # answered by the packet's parent (upward.py)
 HEAD = """# Decisions
 
-What the owner answered, oldest first. wpk appends to this file; to change a decision, make a new
+What was decided, oldest first: by the owner, or by a parent packet citing the charter or a rule. wpk appends to this file; to change a decision, make a new
 one. (docs/project-learning.md)
 """
 _ENTRY = re.compile(r"^### (D-(\d+)) · (\S+) · (\S+)$", re.M)
-_FIELD = re.compile(r"^- (Choices|Recommended|Because|Answered|By|Note|Source): (.*)$", re.M)
+_FIELD = re.compile(r"^- (Choices|Recommended|Because|Answered|By|Overturns|Note|Source): (.*)$", re.M)
 SAME, DIFFERS, BULK, NONE = ("same as the recommendation", "differs from the recommendation",
                              "took the recommendations in one go", "nothing was recommended")
 
@@ -48,12 +49,24 @@ def managed(entry):
 
 def head(entry, h=None):
     """The entry of the managed packet ``entry`` belongs to (the nearest), or None."""
-    return next((e for e in [entry] + lineage.ancestors(entry, h) if managed(e)), None)
+    line = [entry] + lineage.ancestors(entry, h)
+    top = next((e for e in line if managed(e)), None)
+    w = lineage.parent_wpid(lineage.origin(line[-1])) if top is None else None
+    if w and lineage.parent(line[-1], h) is None:       # its parent was closed (ptree.py)
+        from . import ptree
+        return next((e for e in registry.entries(h) if managed(e) and w in ptree.known(e)), None)
+    return top
 
 
 def family(entry, h=None):
-    """``entry`` and every sub-packet below it."""
+    """``entry`` and every sub-packet below it; of a managed packet, those under packets
+    since closed too."""
     out, todo = [], [entry]
+    if managed(entry):
+        from . import ptree
+        was = ptree.known(entry)
+        todo += [e for e in registry.entries(h) if was and e["root"] != entry["root"]
+                 and lineage.parent_wpid(lineage.origin(e)) in was and lineage.parent(e, h) is None]
     while todo:
         e = todo.pop(0)
         if e["name"] not in {x["name"] for x in out}:
@@ -112,7 +125,8 @@ def collect(entries):
                     a = ans.get(q.get("id")) if isinstance(q, dict) else None
                     if isinstance(a, str) and a.strip():
                         out.append({"q": q, "answer": a, "note": r.get("note"), "t": r["t"],
-                                    "name": e["name"],
+                                    "name": e["name"], "by": PARENT if str(
+                                        r.get("by")).startswith("parent:") else "owner",
                                     "how": answered(q, a, r.get("taken") or ()),
                                     "key": "%s %s %s" % (w, r["t"], q["id"])})
     return sorted(out, key=lambda x: (x["t"], x["name"]))
@@ -128,7 +142,7 @@ def _format(n, x):
     out += ["**A:** " + _line(x["answer"]), ""]
     for k, v in (("Choices", " | ".join(_line(c) for c in q.get("choices") or ())),
                  ("Recommended", q.get("recommend")), ("Because", q.get("why")),
-                 ("Answered", x["how"]), ("By", "owner"), ("Note", x.get("note")),
+                 ("Answered", x["how"]), ("By", x.get("by") or "owner"), ("Overturns", x.get("overturns")), ("Note", x.get("note")),
                  ("Source", "%s %s" % (x["name"], x["key"]))):
         if v:
             out.append("- %s: %s" % (k, _line(v)))
@@ -151,6 +165,7 @@ def parse(text):
                                          if ln.startswith(">")),
                     "choices": [c for c in d.get("choices", "").split(" | ") if c],
                     "recommend": d.get("recommended"), "why": d.get("because"),
+                    "by": d.get("by") or "owner", "overturns": d.get("overturns"),
                     "how": d.get("answered"), "note": d.get("note"),
                     "name": d.get("source", "").split(" ")[0],
                     "key": d.get("source", "").partition(" ")[2]})
@@ -165,7 +180,7 @@ def load(where):
 def sync(entry, h=None, where=None):
     """Append the tree's answers that ``decisions.md`` lacks, and what ``trail`` keeps.
     Returns how many answers."""
-    from . import trail
+    from . import ptree, trail
     fam = family(entry, h)
     where = where or folder(entry)
     os.makedirs(where, exist_ok=True)
@@ -183,6 +198,7 @@ def sync(entry, h=None, where=None):
             fsutil.atomic_write(p, text.rstrip("\n") + "\n\n" + "\n".join(
                 _format(n + i, x) for i, x in enumerate(new, 1)))
         trail.sync(fam, where)
+        ptree.sync(entry, fam, where, h)
     return len(new)
 
 
@@ -215,6 +231,41 @@ def after_answer(pkt, h=None):
     except Exception:                   # noqa: BLE001
         logging.getLogger("wpk.decisions").exception("recording an answer of %s", pkt.wpid)
         return 0
+
+
+def overturn(entry, did, answer, h=None):
+    """The owner decides ``did`` differently: a new entry, and a note to the packet that
+    asked, its parent and the top packet. Returns (the new entry's id, who was told)."""
+    from . import notes
+    from .packet import Packet
+    where = folder(entry)
+    sync(entry, h)
+    with fsutil.FileLock(os.path.join(h or registry.home(), "locks",
+                                      "decisions-%s" % entry["root"])):
+        ds = load(where)
+        d = next((x for x in ds if x["id"] == did), None)
+        if d is None:
+            raise ValueError("no decision %s" % did)
+        if any(x["overturns"] == did for x in ds):
+            raise ValueError("%s was overturned already" % did)
+        n, t = max(x["n"] for x in ds) + 1, schema.format_timestamp(clock.now())
+        p = os.path.join(where, FILE)
+        fsutil.atomic_write(p, fsutil.read_text(p).rstrip("\n") + "\n\n" + _format(n, {
+            "q": {"q": d["q"], "id": did, "context": d["context"], "choices": d["choices"],
+                  "kind": d["kind"]}, "answer": answer, "how": "changed by the owner", "t": t,
+            "overturns": did, "name": d["name"], "key": "overturn %s %s" % (t, did)}))
+    new, told = "D-%03d" % n, []
+    e = registry.get(d["name"], h)
+    text = "The owner changed %s, now %s. The question was: %s\nIt was answered: %s\nThe answer " \
+        "is now: %s\nFind what was done on the old answer, and put it right." % (
+            did, new, d["q"], d["a"], _line(answer))
+    if d["by"] == PARENT:
+        text += "\nIt had been settled from this: %s\nDo not settle anything else from those " \
+            "words until the owner has changed or confirmed them; propose the change." % d["note"]
+    for x in {x["name"]: x for x in (e, e and lineage.parent(e, h), entry) if x}.values():
+        notes.add(Packet(layout.run_dir(x["path"], x["root"])), text, "owner", urgent=True)
+        told.append(x["name"])
+    return new, told
 
 
 # --- predictions ---------------------------------------------------------------------------
@@ -305,6 +356,7 @@ def predict(where, h=None, ask=None, model=None):
                 "because": because, "settled": r.get("settled") is True and bool(
                     because or charter), "verdict": verdict(d, answer)}, cost, None
 
+    ds = [d for d in ds if d["by"] == "owner"]
     todo = [d for d in ds if d["id"] not in have and len(d["key"].split(" ")) == 3]
     made, bad, total = 0, [], 0.0
     with ThreadPoolExecutor(WORKERS) as ex:
@@ -333,6 +385,9 @@ def report(where):
         firm = [p["verdict"] for p in got if p["settled"]]
         rows.append((k, len(mine), sum(d["how"] == DIFFERS for d in mine), firm.count("right"),
                      firm.count("wrong"), firm.count("unclear"), len(got) - len(firm)))
+    up = [d["id"] for d in ds if d["by"] == PARENT]
+    tail = "\n%d answered by a parent packet, %d of them overturned by you" % (
+        len(up), sum(d["overturns"] in up for d in ds)) if up else ""
     w = [max(len(str(r[i])) for r in rows) for i in range(len(rows[0]))]
     return "\n".join("  ".join(str(c).ljust(n) if i == 0 else str(c).rjust(n)
-                               for i, (c, n) in enumerate(zip(r, w))) for r in rows)
+                               for i, (c, n) in enumerate(zip(r, w))) for r in rows) + tail

@@ -272,7 +272,10 @@ wake this packet, or start a step in it, to read the report. The reports are und
 5. Work still out: `resume: wait request <id>`. Nothing out and the plan finished: end
    with `resume: done`. Outline items left but none may start: ask what to do.
 
-A sub-packet's question goes to the owner, not to you.
+If the prompt has a section "Waiting for your decision", accept or return the finished
+work it lists, and answer the questions it lists that the charter or a rule settles, with
+`review:` and `answer:` as it describes. They go with any `resume:`. Every other question
+of a sub-packet goes to the owner, not to you.
 
 ## Finishing: the report
 

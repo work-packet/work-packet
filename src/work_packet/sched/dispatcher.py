@@ -387,7 +387,8 @@ class Dispatcher:
         if ctx.cfg["budget"].get("measure") or budget.caps_set(ctx.projs):
             ctx.ledger = budget.ledger([p.entry for p in ctx.projs.values()])
         ctx.budget = budget.gate_for(ctx, recs, self.h, recs=ctx.ledger)
-        from .. import funding
+        from .. import funding, ptree
+        ctx.held = ptree.of_projects(ctx.projs, self.h)
         ctx.funds = funding.of_projects(ctx.projs, self.h)
         for r in recs:
             f = ctx.funds.get(r.project)

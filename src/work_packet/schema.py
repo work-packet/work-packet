@@ -22,13 +22,14 @@ STATUS_FIELDS = (
     "wpk", "wpid", "project", "state", "step", "attempts", "parent",
     "spawn_key", "children", "resume_expr", "wake_at", "model", "reason",
     "updated", "next_size", "stopped", "seen", "children_seen", "waiting_on", "wait_mode",
-    "taken_by", "taken", "lifecycle", "autonomy", "review", "owner",
+    "taken_by", "taken", "lifecycle", "autonomy", "review", "owner", "with_parent",
 )
 # next_size: docs/scheduler-plan.md decision 4; stopped, seen: docs/overview-recent.md §2;
 # children_seen, waiting_on, wait_mode: docs/waiting-v1.md §4; taken_by, taken: the studio's
 # take (docs/studio-plan.md P0.1); lifecycle, autonomy, review, owner: docs/collaboration.md §4
 STATUS_OPTIONAL = ("next_size", "stopped", "seen", "children_seen", "waiting_on", "wait_mode",
-                   "taken_by", "taken", "lifecycle", "autonomy", "review", "owner")
+                   "taken_by", "taken", "lifecycle", "autonomy", "review", "owner",
+                   "with_parent")
 # The person's facts about a packet (docs/collaboration.md §4.1, §4.4). No lifecycle
 # field is a packet from before them: a finished one counts as done.
 LIFECYCLES = ("open", "done", "dropped")
@@ -44,7 +45,7 @@ REASON_DONE = "done"              # marked done or dropped while the runner had 
 REASON_CLAIMED = "claimed"        # opened in VS Code: yours until you hand it back
 
 MEMENTO_FIELDS = ("resume", "reason", "ask", "spawn", "item", "size", "follow_ups",
-                  "send")
+                  "send", "review", "answer")
 ITEM_MAX = 80
 MEMENTO_LATER = {"every": "Stage 2", "wait": "Stage 3"}
 SPAWN_FIELDS = ("name", "instruction", "copy", "model")
@@ -443,7 +444,7 @@ def validate_status(meta, body=""):
         out.append(_err("reason", "required when %s" % st))
     if "updated" in meta and not is_timestamp(meta["updated"]):
         out.append(_err("updated", "must be a UTC timestamp like 2026-10-21T18:02:11Z"))
-    for k in ("stopped", "seen"):
+    for k in ("stopped", "seen", "with_parent"):     # with_parent: upward.py
         if k in meta and not is_timestamp(meta[k]):
             out.append(_err(k, "must be a UTC timestamp like 2026-10-21T18:02:11Z"))
     if meta.get("stopped") and st not in ("COMPLETED", "PAUSED"):
@@ -468,6 +469,33 @@ def _validate_glob(g):
     if ".." in g.replace("\\", "/").split("/"):
         return "must not contain '..'"
     return None
+
+
+def _validate_upward(meta):
+    """``review:`` and ``answer:``, what a parent decides for the owner (``upward.py``)."""
+    out = []
+    for k, must, more in (("review", ("packet", "verdict", "checked"), ("todo",)),
+                          ("answer", ("packet", "id", "answer", "because"), ())):
+        if k not in meta:
+            continue
+        v = meta[k]
+        if not (isinstance(v, list) and v and all(isinstance(x, dict) for x in v)):
+            out.append(_err(k, "must be a list of {%s}" % ", ".join(must + more)))
+            continue
+        for i, x in enumerate(v):
+            at = "%s[%d]" % (k, i)
+            out += _unknown(x, must + more, at)
+            out += [_err("%s.%s" % (at, f), "required; text in quotes") for f in must
+                    if not (isinstance(x.get(f), str) and x[f].strip())]
+            if k == "review" and x.get("verdict") not in ("accept", "return"):
+                out.append(_err(at + ".verdict", "must be accept or return"))
+            elif x.get("verdict") == "return" and not (isinstance(x.get("todo"), str)
+                                                       and x["todo"].strip()):
+                out.append(_err(at + ".todo", "required with return: what is missing"))
+        ids = [(x.get("packet"), x.get("id")) for x in v]
+        if len({str(i) for i in ids}) != len(ids):
+            out.append(_err(k, "names the same thing twice"))
+    return out
 
 
 def validate_spawn(spawn):
@@ -577,6 +605,7 @@ def validate_memento(meta, body, proposal=True):
                             "items the owner approved"))
         elif "ask" in meta or (r is not None and r.kind in ("done", "fail")):
             out.append(_err("send", "cannot go with ask:, or with resume: done or fail"))
+    out += _validate_upward(meta)
     if "size" in meta and not is_name(meta["size"]):
         out.append(_err("size", "must be the name of a job size, such as look"))
     if r is not None and r.kind not in ("done", "fail") and not body.strip():
@@ -1452,7 +1481,10 @@ def _validate_entry_sched(d):
         out.append(_err("size", "must be a size name"))
     if d.get("sched", "run") not in ("run", "hold"):
         out.append(_err("sched", "must be run or hold"))
-    for k in ("sched_by", "sched_at", "sched_reason"):
+    if d.get("tree", "hold") not in ("hold", "frozen", "thaw"):       # ptree.py
+        out.append(_err("tree", "must be hold, frozen or thaw"))
+    for k in ("sched_by", "sched_at", "sched_reason", "tree_by", "tree_at", "tree_reason",
+              "frozen"):
         out += _opt_str(d, k)
     pk = d.get("packets", {})
     if not isinstance(pk, dict):
@@ -1476,7 +1508,8 @@ def _validate_entry_sched(d):
 
 def validate_registry_entry(d, stem=None):
     out = _unknown(d, ("name", "path", "root", "created", "template", "board", "priority",
-                       "size", "sched", "sched_by", "sched_at", "sched_reason", "packets"))
+                       "size", "sched", "sched_by", "sched_at", "sched_reason", "packets",
+                       "tree", "tree_by", "tree_at", "tree_reason", "frozen"))
     out += _validate_entry_sched(d)
     if not is_name(d.get("name")):
         out.append(_err("name", "required; must match [a-z0-9][a-z0-9_-]*"))

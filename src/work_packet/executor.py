@@ -237,6 +237,10 @@ def _apply(pkt, st, rec):
         else:
             meta.pop("waiting_on", None)
             meta.pop("wait_mode", None)
+        meta.pop("with_parent", None)
+        t = _with_parent(pkt, d["state"])
+        if t:
+            meta["with_parent"] = t
         if d["state"] == "COMPLETED":   # the run stopped; unread until seen (mark_seen)
             meta["stopped"] = rec["t"]
         else:
@@ -260,6 +264,7 @@ def _apply(pkt, st, rec):
     if d.get("send"):
         from . import requests
         requests.queue(pkt, d["send"], pkt.state_dir, meta["project"])
+    _decided(pkt, n, d)
     _drop_pause_request(pkt)        # done with: paused, or nothing left to pause
     faults.point("after-status")
 
@@ -276,6 +281,30 @@ def _apply(pkt, st, rec):
     faults.point("before-cleanup")
     _cleanup(pkt)
     _wake_parent(pkt)
+
+
+def _with_parent(pkt, state):
+    """Until when a stop is the parent packet's to look at (``upward.py``), or None."""
+    from . import upward
+    try:
+        return upward.until(pkt, state)
+    except Exception:           # noqa: BLE001 - then it is the owner's
+        log.exception("whether the parent of %s looks first", pkt.wpid[:8])
+        return None
+
+
+def _decided(pkt, n, d):
+    """Queue what the step decided about its sub-packets (``upward.py``)."""
+    from . import upward
+    try:
+        with open(os.path.join(pkt.step_dir(n), "meta.json"), encoding="utf-8") as fp:
+            started = json.load(fp).get("start")
+    except (OSError, ValueError):
+        started = None
+    try:
+        upward.queue(pkt, n, d, started)
+    except Exception:           # noqa: BLE001 - the commit stands; the subs go to the owner
+        log.exception("queueing what %s decided", pkt.wpid[:8])
 
 
 def _wake_parent(pkt):
@@ -663,6 +692,12 @@ def _validate_pending(pkt, st=None):
         why = requests.may_send(pkt, mm["send"], os.path.join(pkt.pending_dir, "state"))
         if why:
             return None, ".pending/memento.md: send: %s" % why
+    if mm.get("review") or mm.get("answer"):
+        from . import upward
+        why = upward.of_step(pkt, mm)
+        if why:
+            return None, ".pending/memento.md: %s: %s" % (
+                "review" if mm.get("review") else "answer", why)
     kind = clock.parse_resume(mm["resume"]).kind
     if kind == "done":
         left = _open_items(os.path.join(pkt.pending_dir, "state", "outline.md"))
@@ -1148,6 +1183,10 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
         decision["size"] = mm["size"]
     if mm.get("send"):
         decision["send"] = list(mm["send"])
+    if mm.get("review") or mm.get("answer"):
+        from . import upward
+        decision.update({k: list(mm[k]) for k in ("review", "answer") if mm.get(k)},
+                        decided_at=upward.seen_at(pkt, mm.get("review"), mm.get("answer")))
     seen = notes.committed(sd, pkt)
     if seen:
         decision["notes"] = seen
@@ -1414,6 +1453,7 @@ def admin(pkt, op, note=None, answers=None, by=None, instruction=None,
                 extra["report"] = rmoved
             meta.update(state="RUNNABLE", reason=None, wake_at=None, attempts=0)
             meta.pop("stopped", None)
+            meta.pop("with_parent", None)
             if meta.get("lifecycle") in ("done", "dropped"):
                 extra["reopened"] = meta["lifecycle"]
             meta["lifecycle"] = "open"      # handed work is open work (collaboration.md §4.1)
@@ -1525,6 +1565,7 @@ def mark(pkt, op, by=None, note=None, autonomy=None, review=None):
             if was == want:
                 return Outcome(OK, "%s is already %s" % (pkt.wpid[:8], want))
             meta["lifecycle"] = want
+            meta.pop("with_parent", None)
             if old in ("RUNNABLE", "SLEEPING"):
                 if not taking(pkt):
                     _drop_pause_request(pkt)

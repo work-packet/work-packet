@@ -1253,6 +1253,11 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                                      is_owner(request))
         return await arender(request, "project_cost.html", tk=tk, **kw)
 
+    async def project_tree(request, e, now, kw):
+        from .. import ptree
+        v = await run_in_threadpool(ptree.view, e, home)
+        return await arender(request, "project_tree.html", v=v, **kw)
+
     async def project_settings(request, e, now, kw):
         bs = registry.boards(home)
         snap = await run_in_threadpool(dsched.snapshot, home)
@@ -3493,6 +3498,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         Route("/p/{project}/tasks/{n}", project_page(project_task)),
         Route("/p/{project}/steps", project_page(project_steps)),
         Route("/p/{project}/cost", project_page(project_cost)),
+        Route("/p/{project}/tree", project_page(project_tree)),
         Route("/p/{project}/settings", project_page(project_settings)),
         Route("/p/{project}/console", project_page(project_console)),
         Route("/p/{project}/{wpid}", packet),

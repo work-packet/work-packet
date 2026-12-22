@@ -85,6 +85,13 @@ def lifecycle(meta):
     return "open"
 
 
+def with_parent(meta):
+    """The packet stopped, and its parent has it before you do (``upward.py``)."""
+    t = meta.get("with_parent")
+    return bool(t) and meta.get("state") in ("NEEDS_INPUT", "COMPLETED") and \
+        t > schema.format_timestamp(clock.now())
+
+
 def ball(meta, running=None, present=(), jobs=(), now=None):
     """Whose move it is: ``{"who", "kind", "text"}``. ``who``: you, agent,
     scheduled, external or nobody; ``kind`` says why; ``text`` is a short line
@@ -110,6 +117,9 @@ def ball(meta, running=None, present=(), jobs=(), now=None):
         from .presence import where
         return {"who": "you", "kind": "working", "text": "you · %s" % (where(present) or
                                                                        "working on it")}
+    if with_parent(meta):
+        return {"who": "agent", "kind": "parent", "text": "its parent packet %s first" % (
+            "reviews it" if st == "COMPLETED" else "looks at its question")}
     if st == "NEEDS_INPUT":
         return {"who": "you", "kind": "question", "text": why or "a question"}
     if st == "FAILED":
@@ -184,7 +194,7 @@ def column(meta, running=None, present=(), jobs=()):
         return "Needs you"
     if b["kind"] == "queued":
         return "Working: agent"
-    if b["kind"] in ("scheduled", "children", "external"):
+    if b["kind"] in ("scheduled", "children", "external", "parent"):
         return "Waiting"
     return "Parked"
 

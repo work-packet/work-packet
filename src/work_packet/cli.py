@@ -1203,6 +1203,8 @@ def cmd_ps(args) -> int:
         es = [e for e in es if e["name"] == args.project]
         if not es:
             return _err("no registered project named %r" % args.project)
+    elif not args.all:
+        es = [e for e in es if not e.get("frozen")]
     lines = views.ps(es, show_all=args.all, raw=args.raw)
     for line in lines:
         print(line)
@@ -2059,6 +2061,28 @@ def cmd_fund(args) -> int:
     return 0
 
 
+def cmd_tree(args) -> int:
+    """``wpk tree <packet>`` (docs/managed-trees.md §7, docs/project-learning.md §6)."""
+    from . import decisions, executor, ptree
+    e = _entry_of(args.target)
+    if e is None:
+        return _err("no packet %s" % args.target)
+    op = next((o for o in ("hold", "release", "freeze", "thaw") if getattr(args, o)), None)
+    if op is None:
+        if decisions.head(e) is not None:
+            decisions.keep(e)
+        v = ptree.view(e)
+        import json
+        print(json.dumps(v, indent=2) if args.json else ptree.text(v))
+        return 0
+    if _owners_only("%s a project" % op):
+        return 2
+    kw = {"reason": args.message} if op in ("hold", "freeze") else {}
+    if op == "freeze":
+        kw["force"] = args.force
+    return _outcome(getattr(ptree, op)(e, executor._who(), **kw))
+
+
 def cmd_decisions(args) -> int:
     """``wpk decisions <packet>`` (docs/project-learning.md §3)."""
     from . import decisions, trail
@@ -2071,6 +2095,17 @@ def cmd_decisions(args) -> int:
                     "--dir to write somewhere else" % e["name"])
     top = top or e
     where = os.path.abspath(args.dir) if args.dir else decisions.folder(top)
+    if args.overturn:
+        if _owners_only("change a decision"):
+            return 2
+        if args.dir or not args.message:
+            return _err("--overturn needs -m with the new answer, and takes no --dir")
+        try:
+            new, told = decisions.overturn(top, args.overturn.upper(), args.message)
+        except ValueError as ex:
+            return _err(str(ex))
+        print("%s replaces %s; told %s" % (new, args.overturn.upper(), ", ".join(told)))
+        return 0
     n = decisions.sync(top, where=where)
     print("%s: %d new; %s" % (top["name"], n, os.path.join(where, decisions.FILE)))
     code = 0
@@ -3563,6 +3598,24 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--none", action="store_true", help="it has no parent")
     p.set_defaults(func=cmd_parent)
 
+    p = sub.add_parser("tree", help="a project's packets as a tree; hold, freeze or thaw them all",
+                       description="Every packet of the project, closed ones too in a managed "
+                       "project: state, cost, the plan item and decision behind it, and what "
+                       "came of it. The operations act on the packet you name and all under it.")
+    p.add_argument("target", help="WPID (or unique prefix), project name or directory")
+    p.add_argument("--json", action="store_true")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--hold", action="store_true", help="start nothing new in it")
+    g.add_argument("--release", action="store_true", help="end the hold")
+    g.add_argument("--freeze", action="store_true",
+                   help="put it away for months: off the boards, with a page on where it stood")
+    g.add_argument("--thaw", action="store_true",
+                   help="take it up again: its top packet looks at what changed, then asks you")
+    p.add_argument("-m", "--message", help="hold, freeze: why")
+    p.add_argument("--force", action="store_true",
+                   help="freeze even with work that is saved nowhere else")
+    p.set_defaults(func=cmd_tree)
+
     p = sub.add_parser("fund", help="add money to a managed project, or show what is left",
                        description="docs/managed-trees.md §6. One budget for the top packet and "
                        "everything under it. When it runs out, running steps finish and the rest "
@@ -3587,6 +3640,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--predict", action="store_true",
                    help="have a model predict each answer from the ones before it (costs money)")
     p.add_argument("--model", help="the model for --predict")
+    p.add_argument("--overturn", metavar="D-NNN",
+                   help="change a decision: -m gives the new answer; those it affects are told")
+    p.add_argument("-m", "--message", help="with --overturn: the new answer")
     p.set_defaults(func=cmd_decisions)
 
     p = sub.add_parser("handoff", help="hand a packet back to the runner, with a note",

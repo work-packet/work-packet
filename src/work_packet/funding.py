@@ -19,7 +19,7 @@ import logging
 import os
 from dataclasses import dataclass, field
 
-from . import clock, decisions, fsutil, registry, schema, trail
+from . import clock, decisions, fsutil, lineage, registry, schema, trail
 
 FILE = "funding.jsonl"
 REPORT, OVER, DEFAULT_STEP, HISTORY = 2 / 3, 0.10, 1.0, 10
@@ -129,6 +129,8 @@ def add(top, usd, gate=None, spent=0.0, report_at=None, how="wpk fund", h=None):
     p = _path(top)
     os.makedirs(os.path.dirname(p), exist_ok=True)
     fsutil.append_line(p, json.dumps(rec, sort_keys=True))
+    from . import ptree
+    ptree.funded(top, h)                # a thawed project goes on
     return state(top, h=h)
 
 
@@ -145,6 +147,12 @@ def of_projects(projs, h=None):
     tree, out = checkin._Tree(h), {}
     for top in tops:
         fam = tree.family(top)
+        if tree.lost:                   # under packets since closed
+            from . import ptree
+            was = ptree.known(top)
+            have = {e["name"] for e in fam}
+            fam += [x for w, es in tree.lost.items() if w in was for e in es
+                    for x in tree.family(e) if x["name"] not in have]
         try:
             f = state(top, fam, h)
         except Exception as ex:             # noqa: BLE001
@@ -204,6 +212,16 @@ def tell(funds, stopped, projs, h=None):
 # --- for the steps ---------------------------------------------------------------------------
 
 CHARTER_CAP = 8000
+
+
+def rules(top):
+    """The approved rules: ``AGENTS.md``'s "Learned" section."""
+    p = os.path.join(os.path.dirname(os.path.dirname(decisions.folder(top))), "AGENTS.md")
+    if not os.path.exists(p):
+        return ""
+    return fsutil.read_text(p).partition("\n## Learned\n")[2].split("\n## ")[0].strip()
+
+
 LEAD = """You run this project for its owner. The charter below says what it is for and what you may
 decide. When the charter or an approved rule settles a question, act on it and cite the line in
 your summary; "it was recommended" settles nothing. Anything else is the owner's: ask.
@@ -212,6 +230,8 @@ To open the next gate, ask one question: what it delivers, how you will show it,
 and why. Give it `plan:`, naming every packet the gate needs, and `sets: {fund_usd: N}`. A yes
 funds it and lets you start those packets without asking again. Do not ask again for permission
 to start what a yes has named."""
+PART = """You run part of this project, with sub-packets of your own. The charter below says what the
+project is for and what may be decided without its owner."""
 
 
 def brief(entry, h=None):
@@ -220,17 +240,19 @@ def brief(entry, h=None):
     if top is None:
         return []
     where, out = decisions.folder(top), []
-    if top["name"] == entry["name"]:
+    mine = top["name"] == entry["name"]
+    if mine or lineage.subs(entry, h):
         f = state(top, h=h)
-        text = LEAD + ("\n\nBudget: %s." % f.text() if f else "")
+        text = (LEAD if mine else PART) + ("\n\nBudget: %s." % f.text() if f else "")
         p = os.path.join(where, decisions.CHARTER)
         if os.path.exists(p):
             text += "\n\n(%s)\n\n%s" % (p, fsutil.read_text(p))
-        out.append(("The project you run", text, CHARTER_CAP))
-    p = os.path.join(os.path.dirname(os.path.dirname(where)), "AGENTS.md")
-    if os.path.exists(p):
-        sec = fsutil.read_text(p).partition("\n## Learned\n")[2].split("\n## ")[0].strip()
-        if sec:
-            out.append(("The project's rules (approved by the owner)",
-                        sec + "\n\nIf one no longer fits, stop and propose a change to it.", 4096))
+        out.append(("The project you run" if mine else "The project this is part of", text,
+                    CHARTER_CAP))
+        from . import upward
+        out.append(("Waiting for your decision", upward.section(entry, h), CHARTER_CAP))
+    sec = rules(top)
+    if sec:
+        out.append(("The project's rules (approved by the owner)",
+                    sec + "\n\nIf one no longer fits, stop and propose a change to it.", 4096))
     return out

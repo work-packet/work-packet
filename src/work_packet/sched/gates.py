@@ -68,6 +68,7 @@ class Ctx:
     spare: object = None             # config.Size kept free by background work
     blocker: object = None           # the first item that waits for room
     budget: object = None            # budget.Budget, when [sched.budget] is set
+    held: dict = field(default_factory=dict)           # ptree.of_projects(): name -> entry
     funds: dict = field(default_factory=dict)          # funding.of_projects(): name -> Fund
     ledger: object = None            # budget.ledger(): every step's spend
     reserve: object = None           # config.Size: IDE room agents never use ([sched.ide] reserve)
@@ -106,6 +107,18 @@ def project_hold(it, ctx):
     by = " by %s" % p.entry["sched_by"] if p.entry.get("sched_by") else ""
     at = " at %s" % p.entry["sched_at"] if p.entry.get("sched_at") else ""
     return Reason("hold", "project on hold%s%s" % (by, at))
+
+
+def tree_hold(it, ctx):
+    """The hold on the whole tree it is in (ptree.py)."""
+    e = ctx.held.get(it.project)
+    if e is None:
+        return None
+    t = e.get("tree") or "frozen"
+    return Reason("hold", "%s is %s since %s%s" % (
+        e["name"], {"hold": "on hold, with its sub-packets,", "thaw": "thawing: only it runs"}.get(
+            t, "frozen"), e.get("tree_at"), ": " + e["tree_reason"] if e.get("tree_reason")
+        else ""))
 
 
 def project_broken(it, ctx):
@@ -253,7 +266,7 @@ def backfill(it, ctx):
                   % (b.project, b.wpid[:8], b.size.name))
 
 
-GATES = (mode, project_hold, presence, project_broken, job_pending, retry, project_cores,
+GATES = (mode, project_hold, tree_hold, presence, project_broken, job_pending, retry, project_cores,
          budget, fund, too_big, ide_first, fits, spare_room, backfill)
 
 

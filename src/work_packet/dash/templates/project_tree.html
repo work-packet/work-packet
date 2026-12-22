@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{#- The project's packets, closed ones too (ptree.py). -#}
+{% import "_tabs.html" as tabs with context %}
+{% block title %}{{ e.name }} · tree{% endblock %}
+{% block crumbs %}/ <a href="/p/{{ e.name|urlencode }}">{{ e.name }}</a> / tree{% endblock %}
+{% block main %}
+{{ tabs.top(e, card, "tree", work) }}
+<p><strong>{{ v.top }}</strong>: {{ v.rows|length }} packet{{ "s" if v.rows|length != 1 }}, {{ v.usd|money or "$0" }}{% if v.fund %} · {{ v.fund }}{% endif %}</p>
+{% if v.tree %}<p class="panel">{{ {"hold": "On hold", "frozen": "Frozen", "thaw": "Thawing: only the top packet runs"}[v.tree] }} since {{ v.at }}{% if v.why %}: {{ v.why }}{% endif %}. <code>wpk tree {{ v.top }} {{ "--thaw" if v.tree == "frozen" else "--release" }}</code> {{ "takes it up again" if v.tree == "frozen" else "sets it going" }}.</p>{% endif %}
+<table class="pk">
+<tr><th>Packet</th><th>State</th><th>Cost</th><th>Made for</th><th>What came of it</th></tr>
+{% for r in v.rows %}
+<tr><td class="nm" style="padding-left:{{ 8 + 20 * r.depth }}px">{% if r.live %}<a href="/p/{{ r.name|urlencode }}">{{ r.name }}</a>{% else %}<span class="muted">{{ r.name }}</span>{% endif %}</td>
+  <td>{{ r.state }}</td>
+  <td>{{ r.usd|money or "$0" }}{% if r.total > r.usd %}<br><span class="muted">{{ r.total|money }} with sub-packets</span>{% endif %}</td>
+  <td>{{ r.item or "" }}{% if r.because %} <span class="muted">{{ r.because|join(", ") }}</span>{% endif %}</td>
+  <td>{{ r.outcome or "" }}{% if r.checked %}<br><span class="muted">Checked: {{ r.checked }}</span>{% endif %}</td></tr>
+{% endfor %}
+</table>
+{% if v.folder %}<p class="muted">Decisions, budget and history: <code>{{ v.folder }}</code></p>
+{% else %}<p class="muted">Not a managed project, so closed packets are not kept here.</p>{% endif %}
+{% endblock %}

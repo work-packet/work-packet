@@ -138,7 +138,12 @@ def _sync_requests(home, background=False):
     approved plan queued (``background``: in a thread, since a new project may clone), then
     tell parents about their sub-packets (``checkin.sync``). Never raises:
     a request that can't be delivered now is tried again on the next pass."""
-    from . import checkin, requests
+    from . import checkin, requests, upward
+    try:
+        for name, msg in upward.run(home):
+            log.info("parents: %s %s", name, msg)
+    except Exception:                  # noqa: BLE001
+        log.exception("carrying out what parents decided")
     try:
         requests.start_queued(home, background)
         moved = requests.sync(home)
