@@ -133,14 +133,22 @@ def tick(entries, jobs=1, until_idle=False, max_steps=None, report=lambda r: Non
     return res
 
 
-def _sync_requests(home):
-    """Bring back the results of finished requests (docs/delegation.md §5). Never raises:
+def _sync_requests(home, background=False):
+    """Bring back the results of finished requests (docs/delegation.md §5), send those an
+    approved plan queued (``background``: in a thread, since a new project may clone), then
+    tell parents about their sub-packets (``checkin.sync``). Never raises:
     a request that can't be delivered now is tried again on the next pass."""
-    from . import requests
+    from . import checkin, requests
     try:
+        requests.start_queued(home, background)
         moved = requests.sync(home)
     except Exception:                  # noqa: BLE001 - keep the scheduler going
         log.exception("request sync failed")
-        return
+        moved = []
     for e, msg in moved:
         log.info("request %s of %s: %s", e["id"], e["from"]["wpid"][:8], msg)
+    try:
+        for name, msg in checkin.sync(home):
+            log.info("check-in: %s %s", name, msg)
+    except Exception:                  # noqa: BLE001
+        log.exception("check-in sync failed")

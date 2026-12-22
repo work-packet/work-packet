@@ -214,12 +214,21 @@ def last_attempt_section(attempt, why, transcript_path, root=None, pending=(), e
     return "\n".join(out) + "\n"
 
 
+CHECKIN_BY = "wpk check-in"             # checkin.BY
+
+
 def handoff_section(handoffs):
     """``handoffs``: the ``handoff`` journal records since the last commit, oldest first."""
     if not handoffs:
         return ""
     out = ["## Hand-off", ""]
     for r in handoffs:
+        if r.get("by") == CHECKIN_BY:
+            out += ["Started by wpk at %s, not by the owner: a check-in on the packets this one "
+                    "handed work to. `state/` and the outline are as they were left%s." % (
+                        r.get("t", "?"), "; the last report is now `%s`" % r["report"]
+                        if r.get("report") else ""), ""]
+            continue
         out.append("Handed back to the runner by %s at %s." % (r.get("by", "?"), r.get("t", "?")))
         if r.get("batch"):
             out += ["", "**New work (batch %d).** The previous instruction is finished, or "

@@ -87,7 +87,8 @@ def _done(pkt, target):
     if target.startswith("request:"):
         from . import requests
         e = requests.get(pkt.wpid, target[len("request:"):])
-        return e is not None and e["state"] in ("delivering", "delivered", "cancelled")
+        return e is not None and e["state"] in ("delivering", "delivered", "cancelled",
+                                                "refused")
     try:
         m, _ = _sibling(pkt, target).load_status()
     except (OSError, frontmatter.FrontMatterError):

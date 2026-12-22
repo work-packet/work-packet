@@ -124,7 +124,8 @@ def new_notes(proj, wpid, session, now=None):
         out.append("- %s%s%s: %s" % (
             n.get("t") or "", " (%s)" % n["by"].split("@")[0] if n.get("by") else "",
             "" if k == "owner" else ", %s %s, not from the owner" % (
-                {"parent": "from the parent packet", "result": "a request's result from"}.get(
+                {"parent": "from the parent packet", "result": "a request's result from",
+                 "sub": "a report from sub-packet"}.get(
                     k, "from packet"), n.get("src") or ""), n["text"].strip()))
     return "\n".join(out)
 

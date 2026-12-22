@@ -167,7 +167,11 @@ def set_parent(entry, p, by, h=None):
         if o == old:
             return []
         return ["parent = %s" % (p["name"] if p is not None else "none")]
-    return project.change_settings(entry["path"], change, by)
+    got = project.change_settings(entry["path"], change, by)
+    if got and p is not None:           # a stop from before it had this parent is not news
+        from . import checkin
+        checkin.baseline(entry, h)
+    return got
 
 
 def sender(pkt, owner=False, env=None):

@@ -6,11 +6,14 @@ records that the owner took it elsewhere. ``sync`` brings the result back:
 when the delegate finishes, its outcome goes to the requester as a note.
 
 The index, ``$WPK_HOME/requests/<requester wpid>--<id>.json``, says where
-each request is: ``sending``, ``open``, ``delivering`` (the note is written, the
+each request is: ``queued`` (a step sent it for an approved plan item: ``send_queued``),
+``refused`` (it could not be sent; the requester was told), ``sending``, ``open``,
+``delivering`` (the note is written, the
 requester's ``request`` record is not), ``delivered``.
 """
 
 import json
+import logging
 import os
 
 from . import (clock, executor, frontmatter, fsutil, journal, layout, notes, registry, schema,
@@ -19,8 +22,10 @@ from .lease import Lease, LeaseHeld
 from .packet import Packet
 from .project import ProjectError, load_project, project_of
 
+log = logging.getLogger(__name__)
+
 DIR = "requests"                    # under state/, and under the runner home
-BRIEF_FIELDS = ("title", "to", "repo")
+BRIEF_FIELDS = ("title", "to", "repo", "item")   # item: the approved plan item it does
 REPO_FIELDS = ("name", "from", "branch", "share")
 FINISHED = ("COMPLETED", "FAILED")
 
@@ -51,6 +56,8 @@ def validate(meta, body):
         out.append("title: required, a one-line string")
     if not schema.is_name(meta.get("to")):
         out.append("to: required, a project name ([a-z0-9][a-z0-9_-]*)")
+    if isinstance(meta.get("item"), (bool, list, dict)):
+        out.append("item: the plan item's id, such as 2a")
     repos = meta.get("repo")
     if repos is not None:
         if not isinstance(repos, list) or not repos:
@@ -171,15 +178,16 @@ def _new_dir(proj, to, h=None):
     return d or os.path.join(os.path.dirname(layout.packet_folder(proj)), to)
 
 
-def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=False):
+def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=False,
+         auto=False):
     """Send request ``rid`` of the requester ``pkt`` (§4). Returns the index entry.
     ``force``: an existing project takes it even with uncommitted changes in its
-    work repos (they stay as they are for its next step)."""
+    work repos (they stay as they are for its next step). ``auto``: ``send_queued``."""
     from . import actions, project
     by = by or executor._who()
     meta, body = load_brief(pkt.state_dir, rid)
     old = get(pkt.wpid, rid, h)
-    if old and old["state"] != "sending":
+    if old and old["state"] not in ("sending", "queued", "refused"):
         raise RequestError("request %s was already sent (%s, %s)" % (
             rid, old["state"], _where(old)))
     proj = project_of(pkt.path)
@@ -193,6 +201,8 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=Fal
          "from": {"project": pname, "wpid": pkt.wpid, "path": pkt.path},
          "to": {"external": external} if external else {"project": to},
          "sent": _ts(), "by": by, "state": "sending"}
+    if auto:
+        e["auto"] = True
     _save(e, h)
     if not external:
         text = instruction(meta, body, pname, pkt.wpid)
@@ -240,14 +250,127 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=Fal
         journal.append(root.journal_path, {
             "type": "request", "t": _ts(), "op": "received", "id": rid, "by": by,
             "from": {"project": pname, "wpid": pkt.wpid}, "title": e["title"]})
-    if not _record_locked(pkt, {"type": "request", "t": _ts(), "op": "sent", "id": rid,
-                                "by": by, "title": e["title"],
-                                "to": {k: v for k, v in e["to"].items() if k != "path"}}):
+    if not _record_sent(pkt, e):
+        if auto:                        # the work is out; the record follows (``sync``)
+            e.update(state="open", unrecorded=True)
+            _save(e, h)
+            return e
         raise RequestError("a step of %s is running; send the request when it ends"
                            % pkt.wpid[:8])
     e["state"] = "open"
     _save(e, h)
     return e
+
+
+def _record_sent(pkt, e):
+    return _record_locked(pkt, {"type": "request", "t": _ts(), "op": "sent", "id": e["id"],
+                                "by": e["by"], "title": e["title"],
+                                "to": {k: v for k, v in e["to"].items() if k != "path"}})
+
+
+# --- requests an approved plan names (docs/sub-packets.md §3) ------------------------------
+
+AUTO_BY = "approved plan"
+
+
+def may_send(pkt, rids, state_dir, h=None):
+    """Why a step may not send ``rids`` without asking, or None: each brief's ``item``
+    must be one the owner's yes named, for that packet and those repos, and the
+    family must be within its limits."""
+    from . import checkin, lineage, questions
+    ok = questions.approved(journal.read(pkt.journal_path).records)
+    for rid in rids:
+        try:
+            meta, _ = load_brief(state_dir, rid)
+        except RequestError as ex:
+            return str(ex)
+        old = get(pkt.wpid, rid, h)
+        if old and old["state"] not in ("refused",):
+            return "%s was already sent (%s)" % (rid, old["state"])
+        item = str(meta.get("item") or "").strip()
+        if not item:
+            return "%s: its brief has no `item:`, the approved plan item it does" % rid
+        if (item, meta["to"]) not in ok:
+            return "%s: the owner has not approved item %s for packet %s; ask, with " \
+                "`plan:` or `request:` in the question" % (rid, item, meta["to"])
+        new = [r["from"] for r in meta.get("repo") or () if r["from"].strip()
+               not in ok[(item, meta["to"])]]
+        if new:
+            return "%s: the owner's approval of item %s does not name the repo %s; ask" % (
+                rid, item, ", ".join(new))
+    proj = project_of(pkt.path)
+    e = next((x for x in registry.entries(h) if proj and os.path.realpath(x["path"])
+              == os.path.realpath(proj)), None)
+    if e is None:
+        return "this packet is not registered"
+    why = lineage.refusal(e, len(rids), h=h) or checkin.over(e, h=h)
+    return why and why + "; ask the owner"
+
+
+def queue(pkt, rids, state_dir, project, h=None):
+    """At a commit: the step's ``send:``. Safe to repeat."""
+    for rid in rids:
+        old = get(pkt.wpid, rid, h)
+        if old and old["state"] != "refused":
+            continue
+        meta, _ = load_brief(state_dir, rid)
+        _save({"id": rid, "title": meta["title"].strip(), "auto": True, "state": "queued",
+               "from": {"project": project, "wpid": pkt.wpid, "path": pkt.path},
+               "to": {"project": meta["to"]}, "sent": _ts(), "by": AUTO_BY}, h)
+
+
+def start_queued(h=None, background=False):
+    """``send_queued`` when there is something to send."""
+    if not any(e.get("auto") and e["state"] in ("queued", "sending") for e in entries(h)):
+        return None
+    if not background:
+        return send_queued(h)
+    import threading
+    t = threading.Thread(target=send_queued, args=(h,), name="wpk-requests", daemon=True)
+    t.start()
+    return t
+
+
+def send_queued(h=None):
+    """Send what ``queue`` left, one sender at a time. One whose packet is still busy
+    waits; one that can't be sent goes back to the requester as a note."""
+    try:
+        lock = fsutil.FileLock(os.path.join(index_dir(h), ".sending"), blocking=False)
+    except BlockingIOError:
+        return
+    with lock:
+        for e in entries(h):
+            if not e.get("auto") or e["state"] not in ("queued", "sending"):
+                continue
+            pkt = Packet(e["from"]["path"])
+            try:
+                if e["state"] == "sending":     # its sender died: nobody else holds the lock
+                    raise RequestError("sending it stopped part-way; look at packet %s before "
+                                       "sending it again" % e["to"].get("project"))
+                if _busy(e["to"]["project"], h):
+                    continue
+                send(pkt, e["id"], by=AUTO_BY, h=h, auto=True)
+            except Exception as ex:             # noqa: BLE001 - the requester must hear of it
+                log.warning("request %s of %s not sent: %s", e["id"], pkt.wpid[:8], ex)
+                e.update(state="refused", reason=str(ex))
+                _save(e, h)
+                try:
+                    notes.add(pkt, "Request `%s` (%s) could not be sent to %s: %s" % (
+                        e["id"], e["title"], e["to"].get("project"), ex), "wpk",
+                        kind="result", src=e["to"].get("project"), urgent=True)
+                except (OSError, ValueError):
+                    log.exception("telling %s", pkt.wpid[:8])
+
+
+def _busy(name, h=None):
+    ent = registry.get(name, h)
+    if ent is None:
+        return False
+    try:
+        st, _ = Packet(layout.run_dir(ent["path"], ent["root"])).load_status()
+    except (OSError, frontmatter.FrontMatterError):
+        return False
+    return st["state"] in ("RUNNABLE", "SLEEPING")
 
 
 def _start(proj, root, pname, by):
@@ -338,11 +461,13 @@ def deliver(e, text, outcome, by, h=None):
     if not os.path.exists(os.path.join(notes.inbox(pkt), nid + ".json")) and \
             not _consumed(pkt, nid):
         notes.add(pkt, e.get("result") or text, by, nid=nid, kind="result",
-                  src=e["to"].get("project"))
+                  src=e["to"].get("project"), urgent=(e.get("outcome") or outcome) == "failed")
     try:
         m = pkt.load_status()[0]
-        if m["state"] == "SLEEPING" and (m.get("waiting_on") is None or "request:%s" % e["id"]
-                                         not in m["waiting_on"] or waiting.satisfied(pkt, m)):
+        # A packet asleep for a usage limit wakes by itself: a wake would lift the hold.
+        on = m.get("waiting_on")
+        if m["state"] == "SLEEPING" and not executor.held_reason(m) and (
+                on is None or "request:%s" % e["id"] not in on or waiting.satisfied(pkt, m)):
             executor.admin(pkt, "wake", by=by)
     except (OSError, frontmatter.FrontMatterError):
         pass
@@ -381,6 +506,13 @@ def sync(h=None, by="wpk"):
     for e in entries(h):
         if e["state"] not in ("open", "delivering"):
             continue
+        if e.get("unrecorded"):
+            try:
+                if _record_sent(Packet(e["from"]["path"]), e):
+                    del e["unrecorded"]
+                    _save(e, h)
+            except (OSError, frontmatter.FrontMatterError):
+                pass
         try:
             if e["state"] == "open":
                 f = finished(e)
@@ -424,7 +556,7 @@ def cancel(pkt, rid, reason=None, by=None, h=None):
     e = get(pkt.wpid, rid, h)
     if e is None:
         raise RequestError("%s has no request %s" % (pkt.wpid[:8], rid))
-    if e["state"] not in ("sending", "open"):
+    if e["state"] not in ("sending", "open", "queued", "refused"):
         raise RequestError("request %s is %s; nothing to cancel" % (rid, e["state"]))
     why = (reason or "").strip() or "no reason given"
     if not _record_locked(pkt, {"type": "request", "t": _ts(), "op": "cancelled", "id": rid,
@@ -492,6 +624,8 @@ def _live(e):
 def describe(e):
     s = {"sending": "not sent yet (sending stopped part-way)", "open": "out",
          "delivering": "back; recording it", "delivered": "back",
+         "queued": "approved in the plan; it goes out when that packet is free",
+         "refused": "NOT sent: %s" % e.get("reason"),
          "cancelled": "cancelled by the owner (%s): do not wait for it" % e.get("reason"),
          }.get(e["state"], e["state"])
     return "`%s` (%s): %s, sent %s; %s%s" % (e["id"], e["title"], _where(e), e.get("sent"), s,

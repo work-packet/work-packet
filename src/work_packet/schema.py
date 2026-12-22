@@ -43,7 +43,8 @@ REASON_HELD = "held"
 REASON_DONE = "done"              # marked done or dropped while the runner had it
 REASON_CLAIMED = "claimed"        # opened in VS Code: yours until you hand it back
 
-MEMENTO_FIELDS = ("resume", "reason", "ask", "spawn", "item", "size", "follow_ups")
+MEMENTO_FIELDS = ("resume", "reason", "ask", "spawn", "item", "size", "follow_ups",
+                  "send")
 ITEM_MAX = 80
 MEMENTO_LATER = {"every": "Stage 2", "wait": "Stage 3"}
 SPAWN_FIELDS = ("name", "instruction", "copy", "model")
@@ -568,6 +569,14 @@ def validate_memento(meta, body, proposal=True):
                 isinstance(x, str) and x.strip() and len(x) <= 2000 for x in v)):
             out.append(_err("follow_ups", "a list of at most 5 short texts: work you found "
                             "that is not this task's"))
+    if "send" in meta:
+        v = meta["send"]
+        if not (isinstance(v, list) and v and all(is_name(x) for x in v)
+                and len(set(v)) == len(v)):
+            out.append(_err("send", "a list of request ids, state/requests/<id>.md, for plan "
+                            "items the owner approved"))
+        elif "ask" in meta or (r is not None and r.kind in ("done", "fail")):
+            out.append(_err("send", "cannot go with ask:, or with resume: done or fail"))
     if "size" in meta and not is_name(meta["size"]):
         out.append(_err("size", "must be the name of a job size, such as look"))
     if r is not None and r.kind not in ("done", "fail") and not body.strip():
@@ -1171,7 +1180,10 @@ def validate_config(d):
 
 
 PACKET_LAYOUTS = ("board", "flat")
-DISPATCH_DEFAULTS = {"max_batch": 8, "steps": False, "max_depth": 2, "max_open": 8}
+# checkin and the two after it: docs/sub-packets.md §3
+DISPATCH_DEFAULTS = {"max_batch": 8, "steps": False, "max_depth": 2, "max_open": 8,
+                     "checkin": "step", "checkin_budget_usd": 50, "max_checkins": 6}
+CHECKINS = ("step", "note")
 
 
 def _validate_dispatch(d):
@@ -1202,11 +1214,17 @@ def _validate_dispatch(d):
             out.append(_err("dispatch", "must be a table"))
         else:
             out += _unknown(ds, tuple(DISPATCH_DEFAULTS), "dispatch")
-            for k in ("max_batch", "max_depth", "max_open"):
+            for k in ("max_batch", "max_depth", "max_open", "max_checkins"):
                 if not (is_int(ds.get(k, 1)) and ds.get(k, 1) >= 1):
                     out.append(_err("dispatch." + k, "must be a whole number >= 1"))
             if not isinstance(ds.get("steps", False), bool):
                 out.append(_err("dispatch.steps", "must be true or false"))
+            if ds.get("checkin", "step") not in CHECKINS:
+                out.append(_err("dispatch.checkin", "step or note"))
+            v = ds.get("checkin_budget_usd", 0)
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v < 0:
+                out.append(_err("dispatch.checkin_budget_usd", "must be a number >= 0 (0: no "
+                                "limit)"))
     return out
 
 
@@ -1361,11 +1379,13 @@ def validate_project(d):
              "step_timeout", "max_attempts", "step_budget_usd", "step_context_tokens",
              "carry_session", "carry_ttl", "carry_factor", "permissions", "setup",
              "budget_usd_per_day", "budget_quota_per_week", "max_steps_per_hour",
-             "origin", "pr", "docs", "deliver", "delivered") + PROJECT_SCHED_KEYS
+             "origin", "pr", "docs", "deliver", "delivered", "checkin") + PROJECT_SCHED_KEYS
     out = _unknown(d, known) + _validate_setup(d.get("setup")) + _validate_project_sched(d)
     if "origin" in d and not (isinstance(d["origin"], dict) and all(
             isinstance(v, (str, int)) for v in d["origin"].values())):
         out.append(_err("origin", "must be a table of strings and numbers (docs/starters-v1.md)"))
+    if d.get("checkin", "step") not in CHECKINS:
+        out.append(_err("checkin", "step or note (docs/sub-packets.md §3)"))
     if "pr" in d and not (isinstance(d["pr"], dict) and all(
             isinstance(v, (str, int)) for v in d["pr"].values())):
         out.append(_err("pr", "must be a table of strings and numbers (docs/starters-v1.md)"))

@@ -638,7 +638,7 @@ class Dispatcher:
                 ended = self.reap()
                 counts["passes"] += 1
                 if poked or ended or want_fill or time.monotonic() - last_fill > FALLBACK_S:
-                    scheduler._sync_requests(self.h)
+                    scheduler._sync_requests(self.h, background=True)
                     self._filled_at = self.now()
                     counts["started"] += len(self.fill())
                     counts["fills"] += 1

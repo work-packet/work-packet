@@ -315,10 +315,11 @@ instruction for the next step.
 |---|---|---|---|
 | `resume` | resume expression (§5) | yes | when the packet runs next |
 | `reason` | string | with `resume: fail` | why the work cannot be done |
-| `ask` | non-empty string, or a list of questions (docs/interaction.md §2: `id`, `q`, optional `recommend`, `choices`, `grants`, `request`, `sets`) | no | questions for the owner: the step commits as `NEEDS_INPUT` with this as `reason`, whatever `resume` says; `resume` is kept in `resume_expr` as a record |
+| `ask` | non-empty string, or a list of questions (docs/interaction.md §2: `id`, `q`, optional `recommend`, `choices`, `grants`, `request`, `sets`, `plan`) | no | questions for the owner: the step commits as `NEEDS_INPUT` with this as `reason`, whatever `resume` says; `resume` is kept in `resume_expr` as a record |
 | `spawn` | list of spawn entries | no | children to create (§6) |
 | `item` | string, number or a list of them | no | the plan item this step worked on (such as `2a`); it only labels the step for `wpk stats --by item` and the board. Missing or malformed is never an error: the step is just not charged to an item. A failed attempt is charged to its own pending memento's item, else to the item its step committed |
 | `follow_ups` | list of strings (at most 5) | no | work the step found that is not this task's; when the step commits, each becomes an Inbox item for the owner (docs/collaboration.md W8), source `agent`, naming the packet and step |
+| `send` | list of request ids | no | requests (`state/requests/<id>.md`, with `item:`) for plan items the owner approved with a question's `plan:`; sent after the commit without asking (docs/sub-packets.md §3); not with `ask`, `done` or `fail` |
 | `size` | name | no | the job size for the next step only (docs/scheduler.md §5.2): one of the project's `sizes` (§3.1), else the memento is refused like any bad one. Committed as `next_size` in `status.md` |
 
 A spawn entry:

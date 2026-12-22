@@ -257,6 +257,9 @@ def _apply(pkt, st, rec):
             journal.append(pkt.journal_path, paused)
     if d.get("report"):
         shutil.copyfile(os.path.join(pkt.step_dir(n), report.NAME), pkt.report_path)
+    if d.get("send"):
+        from . import requests
+        requests.queue(pkt, d["send"], pkt.state_dir, meta["project"])
     _drop_pause_request(pkt)        # done with: paused, or nothing left to pause
     faults.point("after-status")
 
@@ -553,8 +556,11 @@ def _hold(pkt, meta, body, n, prof, until, kind="limit"):
 
 def _acted_since(pkt, t):
     """Someone handed the packet off, woke or resumed it after ``t``."""
+    from . import checkin
     for r in journal.read(pkt.journal_path).records:
         if r.get("type") in ("handoff", "admin") and r.get("op") not in ("pause", "take"):
+            if checkin.automatic(r.get("by")):
+                continue                # wpk's own wake says nothing about the login
             try:
                 if t is None or schema.parse_timestamp(r.get("t")) > t:
                     return True
@@ -572,10 +578,15 @@ def _due(pkt, meta, now):
     return False
 
 
+def held_reason(meta):
+    """Asleep for a login or usage-limit hold (``_limited``, ``_hold``)."""
+    return (meta.get("reason") or "").startswith(("login refused", "usage limit"))
+
+
 def _hold_lifted(pkt, meta, now):
     """A packet asleep for a login or usage-limit hold whose hold has been
     released since (someone woke or handed off a packet on that profile)."""
-    if not (meta.get("reason") or "").startswith(("login refused", "usage limit")):
+    if not held_reason(meta):
         return False
     last = next((r for r in reversed(journal.read(pkt.journal_path).records)
                  if r.get("type") in ("step-failed", "limit-wait")), None)
@@ -648,6 +659,10 @@ def _validate_pending(pkt, st=None):
                 requests.load_brief(os.path.join(pkt.pending_dir, "state"), q["request"])
             except requests.RequestError as e:
                 return None, ".pending/memento.md: ask %s: %s" % (q["id"], e)
+    if mm.get("send"):
+        why = requests.may_send(pkt, mm["send"], os.path.join(pkt.pending_dir, "state"))
+        if why:
+            return None, ".pending/memento.md: send: %s" % why
     kind = clock.parse_resume(mm["resume"]).kind
     if kind == "done":
         left = _open_items(os.path.join(pkt.pending_dir, "state", "outline.md"))
@@ -1128,6 +1143,8 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
         pass
     if mm.get("size"):
         decision["size"] = mm["size"]
+    if mm.get("send"):
+        decision["send"] = list(mm["send"])
     seen = notes.committed(sd, pkt)
     if seen:
         decision["notes"] = seen

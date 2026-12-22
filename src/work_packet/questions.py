@@ -4,7 +4,8 @@ from . import schema
 
 YES = ("yes", "y", "true", "ok", "approve", "approved", "grant", "granted")
 QUESTION_FIELDS = ("id", "q", "context", "premise", "recommend", "why", "choices", "tradeoffs",
-                   "weight", "grants", "request", "sets")
+                   "weight", "grants", "request", "sets", "plan")
+PLAN_FIELDS = ("item", "to", "repo")
 TEXT_FIELDS = ("context", "premise", "why")        # optional prose that explains a question
 WEIGHTS = ("decide", "confirm")
 SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens", "sizes")
@@ -53,6 +54,35 @@ def validate(ask):
             out.append(P(w + ".request", "must name a brief, state/requests/<id>.md"))
         if "sets" in q:
             out += _validate_sets(q["sets"], q.get("choices"), w + ".sets")
+        if "plan" in q:
+            out += _validate_plan(q["plan"], w + ".plan")
+            if q.get("choices"):
+                out.append(P(w + ".plan", "goes with a yes-or-no question, without choices"))
+    return out
+
+
+def _validate_plan(plan, w):
+    """``plan``: the work a yes lets later steps send to other packets without
+    asking again: ``[{item, to, repo}]`` (docs/sub-packets.md §3)."""
+    P = schema.Problem
+    if not isinstance(plan, list) or not plan:
+        return [P(w, "must be a list of {item, to, repo}")]
+    out = []
+    for i, x in enumerate(plan):
+        at = "%s[%d]" % (w, i)
+        if not isinstance(x, dict):
+            out.append(P(at, "must be a mapping with item and to"))
+            continue
+        out += [P("%s.%s" % (at, k), "unknown key") for k in x if k not in PLAN_FIELDS]
+        if isinstance(x.get("item"), (bool, type(None))) or not isinstance(
+                x["item"], (str, int, float)) or not str(x["item"]).strip():
+            out.append(P(at + ".item", "required; the outline item's id, such as 2a"))
+        if not schema.is_name(x.get("to")):
+            out.append(P(at + ".to", "required; the packet that does it, a project name"))
+        rs = x.get("repo")
+        if rs is not None and not (isinstance(rs, list) and rs and all(
+                isinstance(r, str) and r.strip() for r in rs)):
+            out.append(P(at + ".repo", "must be a list of the URLs or paths it clones"))
     return out
 
 
@@ -110,21 +140,24 @@ def _text(v):
 
 def normalise(ask):
     """``ask:`` as a list of ``{id, q, context, premise, recommend, why, choices, tradeoffs,
-    weight, grants, request, sets}``; [] for None. ``sets`` becomes ``{answer: {key:
+    weight, grants, request, sets, plan}``; [] for None. ``sets`` becomes ``{answer: {key:
     value}}``, with ``"yes"`` for a plain mapping."""
     if ask is None:
         return []
     if isinstance(ask, str):
         return [{"id": "q1", "q": " ".join(ask.split()), "context": None, "premise": None,
                  "recommend": None, "why": None, "choices": [], "tradeoffs": {},
-                 "weight": "decide", "grants": [], "request": None, "sets": {}}]
+                 "weight": "decide", "grants": [], "request": None, "sets": {}, "plan": []}]
     return [{"id": q["id"], "q": q["q"].strip(),
              **{k: (q.get(k) or "").strip() or None for k in TEXT_FIELDS},
              "recommend": _text(q.get("recommend")),
              "choices": list(q.get("choices") or []),
              "tradeoffs": {str(k): v.strip() for k, v in (q.get("tradeoffs") or {}).items()},
              "weight": q.get("weight") or "decide", "grants": list(q.get("grants") or []),
-             "request": q.get("request"), "sets": _sets(q.get("sets"), q.get("choices"))}
+             "request": q.get("request"), "sets": _sets(q.get("sets"), q.get("choices")),
+             "plan": [{"item": str(x["item"]).strip(), "to": x["to"],
+                       "repo": [r.strip() for r in x.get("repo") or ()]}
+                      for x in q.get("plan") or ()]}
             for q in ask]
 
 
@@ -203,6 +236,33 @@ def describe_sets(q):
     return "; ".join('"%s" sets %s' % (w, kv(v)) for w, v in s.items())
 
 
+def describe_plan(q):
+    """What a yes to ``plan`` lets the packet do, for the owner; "" without one."""
+    if not q.get("plan"):
+        return ""
+    return "yes lets it start without asking again: %s" % "; ".join("%s in %s%s" % (
+        x["item"], x["to"], " (from %s)" % ", ".join(x["repo"]) if x["repo"] else "")
+        for x in q["plan"])
+
+
+def approved(records):
+    """``{(item, to): repos}`` the owner's answers allow, from a journal. A later
+    answer about the same item that is not a yes takes it back."""
+    out = {}
+    for r in records:
+        if r.get("type") != "handoff":
+            continue
+        answers = r.get("answers") or {}
+        for q in r.get("questions") or ():
+            for x in q.get("plan") or ():
+                k = (x["item"], x["to"])
+                if is_yes(answers.get(q.get("id"))):
+                    out[k] = list(x.get("repo") or ())
+                elif q.get("id") in answers:
+                    out.pop(k, None)
+    return out
+
+
 def as_text(q):
     """One question as plain-text lines, everything it says (``wpk show``, ``wpk resolve``)."""
     out = ["%s%s: %s" % (q["id"], " (confirm)" if q["weight"] == "confirm" else "", q["q"])]
@@ -220,6 +280,8 @@ def as_text(q):
         extra.append("yes grants: %s" % ", ".join(q["grants"]))
     if q.get("sets"):
         extra.append(describe_sets(q))
+    if q.get("plan"):
+        extra.append(describe_plan(q))
     if q.get("request"):
         extra.append("yes sends request %s (state/requests/%s.md)" % (q["request"], q["request"]))
     if extra:

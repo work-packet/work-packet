@@ -1,7 +1,8 @@
 # Sub-packets: a master packet, its check-ins, and who may push
 
 Status: **S1 (the push guard) and S2 (parent links, note senders) and the
-planning rule (§8) built and installed 2026-12-22; S3, S4, S5 and worktree children are a proposal.** Next: S3.
+planning rule (§8) built and installed 2026-12-22. S3 (check-ins) built 2026-12-22, not installed yet.
+S4, S5 and worktree children are a proposal.** Next: install S3, then S4.
 The install before this is in `/packets/opt/wpk-venv-backup-20261222`.
 Builds on `agent-dispatch.md` (dispatch), `delegation.md` (requests), `waiting-v1.md` (waits) and
 `parallel-packets-research.md` (children in one repo).
@@ -62,8 +63,6 @@ Built (`lineage.py`):
 - **Closing** a parent with open subs is refused unless they are closed with it.
 - **Limits:** `[dispatch] max_depth = 2` and `max_open = 8` (unfinished subs of one parent).
 
-Not built: a budget for the whole tree. It comes with S3, the first thing that spends without you.
-
 The existing `spawn` children stay as they are: several workers in one repo. Sub-packets are for several repos.
 
 ## 3. Check-in
@@ -86,30 +85,41 @@ your corrections in `learn.py`.
 ### What a brief must say (built)
 
 Request briefs and dispatched objectives have a section **Constraints and decisions already made**, each with
-its reason. The check-in note will carry the same.
+its reason.
 
-### The check-in step (S3)
+### The check-in step (built, S3)
 
-When a sub-packet completes, fails or asks a question, its parent gets a note: outcome, deliverables,
-open items, and the path to the report. This reuses the request path (`requests.sync`, mailbox, wake) with
-two changes: a sub reports **every** batch, not only the first, and a **stopped** parent can be woken.
+`checkin.py`, run by the scheduler on each pass. When a sub-packet finishes, fails, asks a question or is stopped
+by a limit, its parent gets a note of kind `sub`: outcome, deliverables, open items, the path to the report.
+Every stop is reported once, not only the first batch. If a request already brings the result back, that note is the one.
 
 | The parent is | What happens |
 |---|---|
 | open in your session | the note shows at your next prompt; no runner step |
-| running or sleeping in the runner | the note reaches this step or the next, as today |
-| parked or completed | a **check-in step** runs |
+| running | the note reaches this step or the next |
+| sleeping | it wakes; if it waits for named requests, only for trouble |
+| completed, or never handed to the runner | a **check-in step** runs |
+| paused by you, claimed, taken, failed, or waiting for your answer | it only keeps the note |
 
-A check-in step reads the notes, updates the plan, and chooses: accept, hand a sub its next batch, start
-the next planned packet, or ask you.
+- **When:** at once for a failure, a question or a limit. Otherwise once, when no sub is still going. On the covsight
+  sequence that makes two (`test_the_covsight_sequence`).
+- **What it does:** reads the reports, runs their checks, updates the plan, then sends approved work, asks you, waits
+  or finishes. The outline stays; the old report moves to `state/history/`. It leaves a sub's question to you.
+- **What it may start alone:** only what you approved by name. A question can carry `plan: [{item, to, repo}]`, shown on
+  the board as "A yes lets it start these without asking again". After a yes, a step sends the item with
+  `send: [<request id>]` and `item:` in the brief. wpk checks the item, the packet and the repos against your answer,
+  and refuses anything else. A later "no" takes it back. It gives no permission to push, merge or release.
+- **Limits, counted since you last set the parent going:** `[dispatch] max_checkins = 6` and `checkin_budget_usd = 50`
+  for the parent and everything under it (0: no limit). Past either, the check-in becomes a question to you, and
+  approved items are no longer sent. The budget is checked before a check-in or a send; it does not stop running subs.
+- **Off switch:** `wpk set <packet> checkin=note`, or `[dispatch] checkin = "note"` for all: it asks you first each time.
+- **A step cannot act as you:** `wpk answer`, `handoff`, `resume`, `next` and `request send|done|cancel` refuse in a
+  runner step. Like the note labels, this is not a lock.
+- **Installing it starts nothing old:** stops and notes from before the first pass count as known. So does a stop from
+  before `wpk parent` linked the packet.
 
-- **What it may do alone** (decided 2026-12-22)**:** only what the plan you approved already names. New scope, new repos and
-  anything over budget become a question.
-- **When:** at once for a failure or a question. Otherwise once, when no sub is still running. The covsight run
-  would have had two: sphinx-covsight-ci's question at 18:20, and the wrap-up at 19:10.
-- **Off switch:** `checkin = "note"` leaves the note and a board item, and runs nothing.
-
-The same wake fixes item 3 above for ordinary requests.
+The same path fixes item 3 of §1: a request's result now starts a stopped requester. A wake by wpk itself also no
+longer lifts a usage-limit hold, which a returning request used to do.
 
 ## 4. Dependencies and messages between subs
 
@@ -197,7 +207,7 @@ Not covered: a raw HTTP call to GitHub (`curl`).
 |---|---|---|
 | S1 (done) | Push guard, then the CLAUDE.md, skill and prompt wording | fake remotes: PR branch, plain branch, upstream, lookup down |
 | S2 (done) | Lineage fix, `wpk parent`, roll-up on the board, note senders, constraints in briefs | dispatch from a folder with no `$WPK_WPID`; adopt the covsight four |
-| S3 | Check-in notes and the check-in step; wake stopped requesters; tree budget | replay the covsight sequence with the fake model: two check-ins (a question, the wrap-up) |
+| S3 (built) | Check-in notes and the check-in step; wake stopped requesters; tree budget | replay the covsight sequence with the fake model: two check-ins (a question, the wrap-up) |
 | S4 | `signal`, `after`, `wait packet:` | a waiter wakes on a milestone; a failure or a missing packet wakes the parent; a cycle is refused |
 | S5 | Real run: covsight phase 1 as a master packet | you only answer questions |
 | S6a (done) | Dividing work (§8): the planning rule, job sizes in every prompt | see what pss-bench-up-setup does with it |

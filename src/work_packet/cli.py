@@ -1258,6 +1258,8 @@ def cmd_admin(args) -> int:
     from . import executor, registry, views
     from .packet import Packet
     op = args.cmd
+    if op in ("resume", "handoff") and _owners_only("hand a packet off"):
+        return 2
     e = registry.get(args.target)
     if e is None and os.path.isfile(os.path.join(args.target, "project.toml")):
         from .project import load_project
@@ -2043,8 +2045,20 @@ def _text_arg(args):
     return args.message
 
 
+def _owners_only(what):
+    """Refuse a runner step what only a person decides (docs/sub-packets.md §3): with
+    check-ins, steps run with nobody there, and know other packets' names. A label,
+    not a lock: a step that clears its environment gets past it."""
+    if not os.environ.get("WPK_STEP"):
+        return 0
+    return _err("a runner step may not %s: that is the owner's. Ask with `ask:`, or send "
+                "work the owner approved with `send:` in the memento" % what)
+
+
 def cmd_request(args) -> int:
     from . import registry, requests
+    if args.op in ("send", "done", "cancel") and _owners_only("%s a request" % args.op):
+        return 2
     if args.op == "sync":
         for e, msg in requests.sync():
             print("%s %s: %s" % (e["from"]["wpid"][:8], e["id"], msg))
@@ -2103,6 +2117,8 @@ def cmd_request(args) -> int:
 
 def cmd_answer(args) -> int:
     from . import actions, registry
+    if _owners_only("answer a packet's questions"):
+        return 2
     answers = {}
     for kv in args.answers:
         if "=" not in kv:
@@ -2125,6 +2141,8 @@ def cmd_answer(args) -> int:
 def cmd_next(args) -> int:
     """The next batch of work (docs/dash-tasks.md §6)."""
     from . import actions, layout, registry
+    if _owners_only("give a packet new work"):
+        return 2
     from .packet import Packet
     e = registry.get(args.target)
     try:
