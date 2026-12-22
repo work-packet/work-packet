@@ -17,7 +17,7 @@ kanban is now the minimum every tool offers.
 
 **The way in is the farm IDE.** Click a task, get an LSF (or Slurm) job running
 VS Code in the browser, opened on that task, over mutual TLS. No tickets, ssh
-tunnels or platform team. It already works on a corporate LSF farm, and no other
+tunnels or platform team. It already works on LSF and Slurm, and no other
 tool offers it bottom-up (`positioning/competitive-position.md`). Its quality
 (start time, reconnecting after a job expires, a GUI desktop for waveform
 viewers) is protected in every milestone's gap budget (§5).

@@ -11,7 +11,7 @@ secondary source; [R] = recalled, not re-checked.
 - **Is there an equivalent tool?** No. Every capability below exists somewhere,
   but no product combines them, and none of the pieces fit a single engineer on a
   corporate LSF farm.
-- **The killer app is proven.** It runs today on a corporate LSF farm. Click a
+- **The killer app is proven.** It works on LSF and Slurm today. Click a
   task on a web page and get an LSF job running VS Code in the browser, with the
   task's folder open and agents tracked in it. Setup takes one `pip install` and
   no admin.
@@ -27,7 +27,7 @@ secondary source; [R] = recalled, not re-checked.
 
 | Layer | What the user gets | Status |
 |---|---|---|
-| **1. Task → farm job → browser IDE** | Click a packet and get an LSF (or Slurm) job running VS Code server. It is proxied through the dashboard over mutual TLS: no ssh tunnels, no Remote-SSH config, no Microsoft relay, no open plaintext port. The job's key never leaves the node. Idle jobs are reaped. Localhost links forward to the node. | **Working** in a corporate LSF environment |
+| **1. Task → farm job → browser IDE** | Click a packet and get an LSF (or Slurm) job running VS Code server. It is proxied through the dashboard over mutual TLS: no ssh tunnels, no Remote-SSH config, no Microsoft relay, no open plaintext port. The job's key never leaves the node. Idle jobs are reaped. Localhost links forward to the node. | **Working** on LSF and Slurm |
 | **2. Task as a durable thing** | The packet: folder or clone, card, journal, status, history, cost. You open the *task*, not a host or a path, and come back to it days later. | Working; the human-centred view is in `../collaboration.md` |
 | **3. Agents in the task** | Claude Code and Codex sessions in that IDE are attributed to the task. An autonomous runner submits steps to the same farm. Questions, notes, hand-offs. | Working for the web IDE; hand-off both ways is roadmap M1-M2 |
 | **4. Work coming in, and time** | GitHub issues become packets. Triage, planning, the agenda and the daily brief are roadmap M3-M4. | Partial |

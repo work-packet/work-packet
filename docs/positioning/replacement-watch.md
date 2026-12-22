@@ -66,9 +66,8 @@ agents, joined by a site's own scripts.
 ## 4. What this says about our position
 
 - **"Runs on the farm" is a head start, not a moat.** Slurm is filling up with small tools. LSF is still nearly empty.
-- **LSF works in production, through a custom backend.** The owner confirmed on 2026-12-22 that a custom LSF backend runs in a
-  corporate environment. The generic `lsf` backend in this repo is tested only against a fake, so a new LSF site cannot yet
-  rely on it out of the box. `../lsf-backend-plan.md` covers closing that.
+- **LSF works through a site-specific backend.** The generic `lsf` backend in this repo is tested only against a fake, so a new
+  LSF site cannot yet rely on it out of the box.
 - **The durable part is the combination**: a folder that outlives the session, the job, the vendor and the person.
 
 ### What is unique, and for whom (2026-12-22)
