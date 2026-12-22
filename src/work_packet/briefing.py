@@ -120,8 +120,12 @@ def new_notes(proj, wpid, session, now=None):
         fp.write("".join("%s %s %d\n" % (n["id"], who, now) for n in fresh))
     out = ["Notes left for this packet on the wpk board (the runner gets them too):"]
     for n in fresh:
-        out.append("- %s%s: %s" % (n.get("t") or "", " (%s)" % n["by"].split("@")[0]
-                                    if n.get("by") else "", n["text"].strip()))
+        k = notes.kind_of(n)
+        out.append("- %s%s%s: %s" % (
+            n.get("t") or "", " (%s)" % n["by"].split("@")[0] if n.get("by") else "",
+            "" if k == "owner" else ", %s %s, not from the owner" % (
+                {"parent": "from the parent packet", "result": "a request's result from"}.get(
+                    k, "from packet"), n.get("src") or ""), n["text"].strip()))
     return "\n".join(out)
 
 

@@ -212,7 +212,11 @@ def cmd_start(args) -> int:
     refused = _dispatch_guard(recipes)
     if refused:
         return _err(refused)
-    _lineage(recipes, batch=len(recipes) > 1 or bool(args.recipes))
+    try:
+        _lineage(recipes, batch=len(recipes) > 1 or bool(args.recipes),
+                 parent=args.parent, sibling=args.sibling)
+    except ValueError as e:
+        return _err(str(e))
     for r in recipes:
         if args.go:
             r["hold"] = False
@@ -271,8 +275,7 @@ def cmd_start(args) -> int:
             say("Open it: %s" % out["open_url"])
         elif out.get("open_note"):
             say(out["open_note"])
-    if len(made) > 1:
-        _record_dispatch(made, recipes)
+    _record_dispatch(made, recipes)
     if args.go:
         _poke()
     if args.json:
@@ -357,13 +360,27 @@ def _step_may_dispatch():
         return False
 
 
-def _lineage(recipes, batch):
-    """``[origin] by`` (the packet whose session made it, or you, in a batch) and
-    ``batch`` (docs/agent-dispatch.md §5.2). A packet you make alone gets neither."""
+def _lineage(recipes, batch, parent=None, sibling=False):
+    """``[origin] by`` (the packet whose session made it, or you, in a batch),
+    ``batch`` (docs/agent-dispatch.md §5.2), and ``parent``: made from a packet, they
+    are its sub-packets (docs/sub-packets.md §2) unless ``sibling``; ``parent`` names
+    another. A packet you make alone gets none. Raises LineageError."""
     import secrets
-    from . import clock
-    by = "packet:%s" % os.environ["WPK_WPID"] if os.environ.get("WPK_WPID") else "user"
-    if not batch and by == "user":
+    from . import clock, lineage
+    me = lineage.here()
+    by = "packet:%s" % me[1] if me else "user"
+    up = None
+    if parent:
+        up = _entry_of(parent)
+        if up is None:
+            raise lineage.LineageError("--parent %s: no such packet" % parent)
+    elif me and not sibling:
+        up = me[0]
+    if up is not None:
+        why = lineage.refusal(up, len(recipes))
+        if why:
+            raise lineage.LineageError(why)
+    if not batch and by == "user" and up is None:
         return
     bid = None
     if batch:
@@ -373,6 +390,10 @@ def _lineage(recipes, batch):
         o.setdefault("by", by)
         if bid:
             o["batch"] = bid
+        if up is not None:
+            o["parent"] = up["root"]
+        elif me:
+            o["link"] = lineage.SIBLING
 
 
 def _board_url(path):
@@ -469,10 +490,11 @@ def _open_for_you(e, plan, r, how):
 
 def _record_dispatch(made, recipes):
     """The dispatching packet's journal: a ``dispatched`` record (§5.2)."""
-    wpid = os.environ.get("WPK_WPID")
-    if not wpid:
+    from . import clock, journal, lineage, registry, schema
+    me = lineage.here()
+    if me is None:
         return
-    from . import clock, journal, registry, schema
+    wpid = me[1]
     from .packet import Packet
     try:
         pkt = Packet(registry.resolve(wpid))
@@ -723,13 +745,10 @@ def cmd_board(args) -> int:
 
 
 def _here_board():
-    """The board of the packet this session is in ($WPK_WPID), or None."""
-    from . import registry
-    wpid = os.environ.get("WPK_WPID")
-    if not wpid:
-        return None
-    e = _entry_of(wpid)
-    return registry.board_of(e) if e else None
+    """The board of the packet this session is in (``lineage.here``), or None."""
+    from . import lineage, registry
+    me = lineage.here()
+    return registry.board_of(me[0]) if me else None
 
 
 def cmd_repos(args) -> int:
@@ -842,7 +861,7 @@ def cmd_template(args) -> int:
 
 def context(board):
     """``wpk context``: what a session making packets should know (§4.2)."""
-    from . import registry, schema
+    from . import lineage, registry, schema
     try:
         ds = dict(schema.DISPATCH_DEFAULTS, **(registry.load_config_file().get("dispatch")
                                                or {}))
@@ -856,7 +875,7 @@ def context(board):
             "board_notes": registry.notes(board).strip(),
             "board_notes_path": registry.notes_path(board),
             "repos": registry.repos(board), "max_batch": ds["max_batch"],
-            "here": os.environ.get("WPK_WPID")}
+            "here": (lineage.here() or (None, None))[1]}
 
 
 def cmd_context(args) -> int:
@@ -894,6 +913,41 @@ def cmd_context(args) -> int:
             else ""))
         if r.get("notes"):
             print("  %s" % r["notes"])
+    return 0
+
+
+def cmd_guard(args) -> int:
+    """wpk guard install|remove|status|allow (docs/sub-packets.md §5)."""
+    from . import guard, registry
+    try:
+        if args.op == "allow":
+            if guard.is_agent():
+                return _err("only the owner allows a guarded push: run this in your own "
+                            "terminal, not through an agent")
+            what = "pr:" if args.pr else args.branch
+            if not what:
+                b = guard._current(os.getcwd())[0]
+                if b is None:
+                    return _err("which branch? Name it, or run this in its clone")
+                what = b
+            guard.allow(what)
+            print("agents may %s once, within the hour" % (
+                "open or change a pull request" if args.pr else "push %s" % what))
+            return 0
+        if args.op == "install":
+            guard.install()
+        elif args.op == "remove":
+            guard.remove()
+        st = guard.status()
+    except (guard.Refused, OSError, ValueError) as ex:
+        return _err(str(ex))
+    if not st["repos"]:
+        print("no repos guarded: list them in %s" % os.path.join(registry.home(), guard.FILE))
+    for r in st["repos"]:
+        print("%s: no agent pushes or pull requests; %s: no agent pushes to branches with "
+              "an open pull request" % (r["upstream"], ", ".join(r["forks"])))
+    print("git pre-push hook: %s\nyour Claude Code sessions: %s\nrunner steps: always" % tuple(
+        "on" if st[k] else "off (wpk guard install)" for k in ("git", "claude")))
     return 0
 
 
@@ -1166,7 +1220,7 @@ def cmd_show(args) -> int:
             from . import starters
             got = starters.dispatched([pkt.wpid])
             if not got:
-                print("%s made no packets" % pkt.wpid[:8])
+                print("%s has no sub-packets" % pkt.wpid[:8])
             for d in got:
                 print("%-24s %-12s %s%s%s" % (d["name"], d["state"], d["board"],
                                               "  " + d["batch"] if d["batch"] else "",
@@ -1923,8 +1977,34 @@ def cmd_setup(args) -> int:
     return setup_app.main(args.target)
 
 
+def cmd_parent(args) -> int:
+    """``wpk parent <packet> [<parent> | --none]`` (docs/sub-packets.md §2)."""
+    from . import executor, lineage
+    from .project import ProjectError
+    e = _entry_of(args.target)
+    if e is None:
+        return _err("no packet %s" % args.target)
+    if not args.parent and not args.none:
+        p = lineage.parent(e)
+        print("%s: %s" % (e["name"], "sub-packet of %s" % p["name"] if p else "no parent"))
+        for k in lineage.subs(e):
+            print("  sub-packet %s" % k["name"])
+        return 0
+    p = None
+    if args.parent:
+        p = _entry_of(args.parent)
+        if p is None:
+            return _err("no packet %s" % args.parent)
+    try:
+        got = lineage.set_parent(e, p, executor._who())
+    except (lineage.LineageError, ProjectError) as ex:
+        return _err(str(ex))
+    print("%s: %s" % (e["name"], "; ".join(got) or "no change"))
+    return 0
+
+
 def cmd_note(args) -> int:
-    from . import actions, registry
+    from . import actions, lineage, registry
     if args.note_file == "-":
         text = sys.stdin.read()
     elif args.note_file:
@@ -1939,8 +2019,17 @@ def cmd_note(args) -> int:
         pkt = _packet(args.target)
     except registry.LookupFailed as ex:
         return _err(str(ex))
-    out = actions.note(pkt, text, wake=args.wake)
+    try:
+        kind, src = lineage.sender(pkt, owner=args.owner)
+    except lineage.LineageError as ex:
+        return _err(str(ex))
+    out = actions.note(pkt, text, wake=args.wake, kind=kind, src=src)
     print("wpk: %s" % out.msg, file=sys.stderr)
+    if out.code == 0 and kind != "owner":
+        print("wpk: sent as a note from %s%s, which cannot grant permissions%s" % (
+            "the parent packet" if kind == "parent" else "another packet",
+            " (%s)" % src if src else "", "" if os.environ.get("WPK_STEP") else
+            "; if these are the user's own words, use --owner"), file=sys.stderr)
     return out.code
 
 
@@ -2931,6 +3020,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--keep-on-fail", action="store_true",
                    help="if the repo clones but its dependencies fail, keep it as a held "
                    "packet to fix by hand, instead of removing it")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--parent", metavar="PACKET", help="make them sub-packets of this packet "
+                   "(default: the packet this session is in; docs/sub-packets.md §2)")
+    g.add_argument("--sibling", action="store_true",
+                   help="made from a packet, but not its sub-packets")
     p.add_argument("--dry-run", action="store_true", help="say what it would do")
     p.add_argument("--json", action="store_true",
                    help="machine-readable: with --dry-run the recipes and what they would do; "
@@ -3048,6 +3142,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--board", help="the board (default: this packet's, else main)")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_context)
+
+    p = sub.add_parser("guard", help="the push guard: keep agents from pushing to branches "
+                       "with an open pull request",
+                       description="docs/sub-packets.md §5. The repos are in guard.toml in "
+                       "wpk's home. install and remove set up this host's git and Claude Code "
+                       "hooks; allow lets one agent push of a branch through (yours only).")
+    p.add_argument("op", choices=("status", "install", "remove", "allow"), nargs="?",
+                   default="status")
+    p.add_argument("branch", nargs="?", help="with allow: the branch (default: the one "
+                   "checked out here)")
+    p.add_argument("--pr", action="store_true",
+                   help="with allow: one pull request action instead of a push")
+    p.set_defaults(func=cmd_guard)
 
     p = sub.add_parser("deliver", help="a packet's delivery on completion: show it, push now, "
                        "or cancel it", description="docs/agent-dispatch.md §5.4. A packet "
@@ -3194,7 +3301,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("show", help="print a packet's status, memento and children")
     p.add_argument("target", help="WPID (or unique prefix), project name or directory")
     p.add_argument("--dispatched", action="store_true",
-                   help="the packets its sessions made (wpk start), with their states")
+                   help="its sub-packets, with their states")
     p.set_defaults(func=cmd_show)
 
     p = sub.add_parser("report", help="print a finished packet's completion report: outcome, "
@@ -3373,7 +3480,20 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("-m", "--message", help="the note")
     g.add_argument("--note-file", help="the note, from a file (- for stdin)")
     p.add_argument("--wake", action="store_true", help="a SLEEPING packet runs now")
+    p.add_argument("--owner", action="store_true",
+                   help="for an agent passing on what the user said: the note counts as the "
+                   "user's. Otherwise an agent's note to another packet is marked as from "
+                   "the parent packet or another packet (docs/sub-packets.md §3)")
     p.set_defaults(func=cmd_note)
+
+    p = sub.add_parser("parent", help="show or set which packet a sub-packet belongs to",
+                       description="docs/sub-packets.md §2. With only a packet: its parent and "
+                       "its sub-packets.")
+    p.add_argument("target", help="WPID (or unique prefix), project name or directory")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("parent", nargs="?", help="its new parent")
+    g.add_argument("--none", action="store_true", help="it has no parent")
+    p.set_defaults(func=cmd_parent)
 
     p = sub.add_parser("handoff", help="hand a packet back to the runner, with a note",
                        description="Answer a packet's question (NEEDS_INPUT), or hand back a "

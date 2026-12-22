@@ -1171,7 +1171,7 @@ def validate_config(d):
 
 
 PACKET_LAYOUTS = ("board", "flat")
-DISPATCH_DEFAULTS = {"max_batch": 8, "steps": False}
+DISPATCH_DEFAULTS = {"max_batch": 8, "steps": False, "max_depth": 2, "max_open": 8}
 
 
 def _validate_dispatch(d):
@@ -1202,8 +1202,9 @@ def _validate_dispatch(d):
             out.append(_err("dispatch", "must be a table"))
         else:
             out += _unknown(ds, tuple(DISPATCH_DEFAULTS), "dispatch")
-            if not (is_int(ds.get("max_batch", 8)) and ds.get("max_batch", 8) >= 1):
-                out.append(_err("dispatch.max_batch", "must be a whole number >= 1"))
+            for k in ("max_batch", "max_depth", "max_open"):
+                if not (is_int(ds.get(k, 1)) and ds.get(k, 1) >= 1):
+                    out.append(_err("dispatch." + k, "must be a whole number >= 1"))
             if not isinstance(ds.get("steps", False), bool):
                 out.append(_err("dispatch.steps", "must be true or false"))
     return out

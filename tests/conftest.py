@@ -37,6 +37,9 @@ def _no_site_config(monkeypatch):
     the host's ``$WPK_STATE_DIR``."""
     monkeypatch.setenv("WPK_SITE_CONFIG", "")
     monkeypatch.delenv("WPK_STATE_DIR", raising=False)
+    from work_packet import guard           # the suite may run in an agent's session
+    for k in guard.AGENT_ENV + ("WPK_WPID",):
+        monkeypatch.delenv(k, raising=False)
 
 
 @pytest.fixture(autouse=True)

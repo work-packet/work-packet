@@ -216,7 +216,7 @@ def _busy(entry, wpids, h):
     opened = [k for k in kids if k["lifecycle"] == "open"]
     if opened:
         out.append(_finding("children", BUSY, "%s still open: %s" % (
-            _plural(len(opened), "packet made from it"), ", ".join(k["name"] for k in opened)),
+            _plural(len(opened), "sub-packet"), ", ".join(k["name"] for k in opened)),
             names=[k["name"] for k in opened]))
     return out
 
@@ -253,12 +253,12 @@ def origin(entry):
 
 
 def children(entry, wpids=None, h=None):
-    """The registered projects made from a session in one of ``entry``'s
-    packets (``[origin] by``): ``[{name, lifecycle}]``."""
-    want = {"packet:%s" % w for w in (wpids if wpids is not None else _wpids(entry))}
+    """``entry``'s sub-packets (docs/sub-packets.md §2): ``[{name, lifecycle}]``."""
+    from . import lineage
+    want = set(wpids if wpids is not None else _wpids(entry))
     out = []
     for e in registry.entries(h):
-        if e["name"] != entry["name"] and origin(e).get("by") in want:
+        if e["name"] != entry["name"] and lineage.is_sub(e, want):
             out.append({"name": e["name"], "lifecycle": lifecycle(e)})
     return out
 

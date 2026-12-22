@@ -686,18 +686,13 @@ def dumps(recipe):
 
 
 def dispatched(wpids, h=None):
-    """The packets made from a session in one of ``wpids`` (their ``[origin] by``,
-    docs/agent-dispatch.md §5.2): ``[{name, state, batch, deliver}]``, by name."""
-    from .. import deliver, pr, registry
-    from ..tomlio import load_toml
-    want = {"packet:%s" % w for w in wpids}
+    """The sub-packets of the packets ``wpids`` (docs/sub-packets.md §2): ``[{name, state, batch, deliver}]``, by name."""
+    from .. import deliver, lineage, pr, registry
+    want = set(wpids)
     out = []
     for e in registry.entries(h):
-        try:
-            o = load_toml(os.path.join(e["path"], "project.toml")).get("origin") or {}
-        except (OSError, ValueError):
-            continue
-        if o.get("by") in want:
+        o = lineage.origin(e)
+        if lineage.parent_wpid(o) in want:
             b = deliver.badge(e)
             out.append({"name": e["name"], "state": pr.state(e) or "?",
                         "batch": o.get("batch") or "", "board": registry.board_of(e),

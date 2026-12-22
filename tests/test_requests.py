@@ -324,3 +324,27 @@ def test_tick_delivers(req):
     scheduler._sync_requests(None)
     assert requests.get(req.wpid, "reg")["state"] == "delivered"
     assert json.loads(open(requests._ipath(req.wpid, "reg")).read())["delivered"]
+
+
+def test_a_new_delegate_is_a_sub_packet_on_the_requesters_board(req, tmp_path):
+    from work_packet import lineage
+    registry.new_board("cov")
+    registry.move("asker", "cov")
+    requests.send(req, "reg", by="me")
+    w = registry.get("worker")
+    assert registry.board_of(w) == "cov"
+    assert lineage.parent(w)["name"] == "asker"
+    o = project.load_project(w["path"])["origin"]
+    assert o["parent"] == registry.get("asker")["root"] and o["by"] == "packet:" + req.wpid
+    assert o["made"] == "new"
+
+
+def test_an_existing_delegate_keeps_its_board_and_parent(req, tmp_path):
+    from work_packet import lineage
+    registry.new_board("cov")
+    registry.move("asker", "cov")
+    project.new("worker", "Old work.\n", path=str(tmp_path / "w"))
+    _finish(Packet(registry.resolve("worker")))
+    requests.send(req, "reg")
+    w = registry.get("worker")
+    assert registry.board_of(w) == "main" and lineage.parent(w) is None

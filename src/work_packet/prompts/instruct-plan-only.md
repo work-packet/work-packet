@@ -9,7 +9,9 @@ state/ and are never committed to work/$repo.
 Write state/outline.md, the plan for carrying it out:
 - One line per item: [ ] pending, [>] active, [x] done, [-] deferred
   (with a reason), [+] added during the run. Order the items as you would
-  do them.
+  do them, and give each one that needs others first an `after:` line.
+- At the top, one line on what limits the work: cores, order or the owner
+  (see "Working through a plan"), and which items could run at once.
 - Under each item: a goal, refs (plan sections and files) and checks
   (exact commands, with output to log files).
 - Split items into sub-items of one or two steps each.

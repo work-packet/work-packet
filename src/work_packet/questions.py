@@ -7,7 +7,7 @@ QUESTION_FIELDS = ("id", "q", "context", "premise", "recommend", "why", "choices
                    "weight", "grants", "request", "sets")
 TEXT_FIELDS = ("context", "premise", "why")        # optional prose that explains a question
 WEIGHTS = ("decide", "confirm")
-SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens")
+SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens", "sizes")
 
 
 def validate(ask):
@@ -95,7 +95,10 @@ def _validate_sets(sets, choices, w):
                              % ", ".join(SETS_KEYS)))
         out += [P("%s.%s" % (at, p.field), p.msg)
                 for p in schema._validate_limits({k: v for k, v in vals.items()
-                                                  if k in SETS_KEYS})]
+                                                  if k in SETS_KEYS and k != "sizes"})]
+        if "sizes" in vals:
+            out += [P("%s.%s" % (at, p.field), p.msg)
+                    for p in schema._validate_project_sched({"sizes": vals["sizes"]})]
     return out
 
 

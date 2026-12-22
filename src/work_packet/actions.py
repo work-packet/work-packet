@@ -78,8 +78,8 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, fo
     return executor.Outcome(executor.OK, "; ".join([msg] + done) + "; " + out.msg)
 
 
-def note(pkt, text, by=None, wake=False):
-    """Queue a note from the owner (docs/interaction.md §6a). A running step gets it
+def note(pkt, text, by=None, wake=False, kind="owner", src=None):
+    """Queue a note (docs/interaction.md §6a), the owner's unless ``kind`` says otherwise. A running step gets it
     after its next tool call; otherwise the next step's prompt shows it. With
     ``wake``, a SLEEPING packet becomes RUNNABLE now."""
     by = by or executor._who()
@@ -88,7 +88,7 @@ def note(pkt, text, by=None, wake=False):
     except (OSError, executor.frontmatter.FrontMatterError) as e:
         return executor.Outcome(executor.USAGE, str(e))
     try:
-        notes.add(pkt, text, by)
+        notes.add(pkt, text, by, kind=kind, src=src)
     except (ValueError, OSError) as e:
         return executor.Outcome(executor.USAGE, str(e))
     state, short = meta["state"], pkt.wpid[:8]

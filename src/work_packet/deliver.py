@@ -17,13 +17,14 @@ again by itself: ``wpk deliver <packet> --now`` (or Push now) tries again,
 ``--off`` cancels delivery.
 
 The refusals are ``pr.py``'s: a branch of its own (never the base), nothing
-uncommitted, commits to push, and never a force push.
+uncommitted, commits to push, and never a force push; and the push guard's
+(``guard.py``) when nobody pressed Push now.
 """
 
 import os
 import subprocess
 
-from . import layout, registry, schema
+from . import guard, layout, registry, schema
 from .tomlio import load_toml
 
 MODES = ("push", "draft-pr", "pr")
@@ -96,7 +97,7 @@ def _base(folder, d):
     return ref.rsplit("/", 1)[-1] if ref.startswith("refs/remotes/origin/") else None
 
 
-def push(folder, d):
+def push(folder, d, by="wpk"):
     """Push the branch checked out in ``folder`` to ``origin`` under its own name.
     Returns {branch, base, ahead}; raises DeliverError on a refusal."""
     if not os.path.isdir(os.path.join(folder, ".git")):
@@ -125,6 +126,11 @@ def push(folder, d):
     if ahead == 0:
         raise DeliverError("%s has no commits beyond %s: nothing to push" % (
             branch, since.replace("refs/remotes/", "")))
+    if by == "deliver" or guard.is_agent():     # you asked with Push now: yours to decide
+        try:
+            guard.check_push(folder, "origin", [branch])
+        except guard.Refused as ex:
+            raise DeliverError(str(ex)) from None
     _git(folder, "push", "-u", "origin", "%s:%s" % (branch, branch))
     return {"branch": branch, "base": base, "ahead": ahead}
 
@@ -184,7 +190,7 @@ def run(name, h=None, by="wpk"):
         return dict(rec, ok=False)
     try:
         if d["do"] == "push":
-            r = push(folder, d)
+            r = push(folder, d, by)
             rec.update(ok=1, branch=r["branch"], msg="pushed %s%s to origin" % (
                 r["branch"], " (%d commit%s)" % (r["ahead"], "" if r["ahead"] == 1 else "s")
                 if r["ahead"] else ""))

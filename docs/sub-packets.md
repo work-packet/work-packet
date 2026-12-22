@@ -1,0 +1,267 @@
+# Sub-packets: a master packet, its check-ins, and who may push
+
+Status: **S1 (the push guard) and S2 (parent links, note senders) and the
+planning rule (§8) built and installed 2026-12-22; S3, S4, S5 and worktree children are a proposal.** Next: S3.
+The install before this is in `/packets/opt/wpk-venv-backup-20261222`.
+Builds on `agent-dispatch.md` (dispatch), `delegation.md` (requests), `waiting-v1.md` (waits) and
+`parallel-packets-research.md` (children in one repo).
+
+## 1. What happened: covsight-planning
+
+`covsight-planning` wrote a roadmap in an interactive session, then dispatched phase 0 as one batch
+(`b-20261222-1805-25ca`) to four packets in four repos. Times are UTC, 2026-12-22.
+
+| Packet | Work | Finished | Result |
+|---|---|---|---|
+| covsight-core-trust | plan steps 1-4 | 18:26, again 18:46 | covsight-core 0.2.3 on PyPI and npm |
+| covsight-site-truth | step 11 | 18:18, again 18:51 | site and org page live |
+| sphinx-covsight-ci | step 12 | 18:58 | CI green, 0.1.1 on PyPI |
+| covsight-trust | steps 5-10, 13 | 19:10 | covsight 0.3.1 on PyPI |
+
+Dispatch, scheduling and the work itself went well. What did not:
+
+1. **Nobody told the planner.** It has been parked since 18:28 with "Next: check the 0.2.3 and 0.3.1
+   releases, then plan phase 1". Both releases are out.
+2. **The link to the planner was lost.** All four say `[origin] by = "user"`, and the planner's journal
+   has no `dispatched` record. `cli._lineage` and `_record_dispatch` read only `$WPK_WPID`; other commands
+   fall back to the packet whose folder you are in (`cli._packet`). No packet under `/packets` has
+   a `packet:` origin, so this has not worked in practice yet.
+3. **A result that did arrive is sitting unread.** sphinx-covsight-ci sent a request for a
+   sphinx-systemverilog fix and completed at 18:58. The answer came at 19:05: 0.8.1 is out and the `<0.7`
+   pin can go. It is in the mailbox of a COMPLETED packet, whose report still says "the fix is still out".
+   `requests.deliver` wakes only a SLEEPING requester.
+4. **Findings had no reader.** The four reports list about 20 open items. Several belong in the roadmap:
+   npm cannot open files written by the Python package; closure reads CLOSED when a mapped test never ran;
+   covergroups in nested instances are missing from every view.
+5. **The dependency was prose.** covsight-trust was told to look in core-trust's folder for commits, and to
+   stop if they were not there. It had enough independent work to never hit that. With less, it would have
+   stopped and waited for you.
+6. **Permission changed half-way.** The objectives said "do not push, tag or release". The grant in
+   `boards/covsight.md` came after core-trust and site-truth had finished, so each needed a
+   second hand-off just to publish.
+
+## 2. Sub-packets
+
+A **sub-packet** is a full packet (own folder, repo, board page) with a parent.
+
+Built (`lineage.py`):
+
+- **Record:** `[origin] parent = "<wpid>"`. Not `status.md`'s `parent`, which means a child inside the same
+  project (`check.py` enforces that). A packet that only says `by = "packet:..."` counts as a sub-packet too.
+- **Default:** a dispatch from inside a packet makes sub-packets: `$WPK_WPID`, else, for an agent, the packet
+  whose folder it is in (what covsight-planning needed). `--sibling` opts out; `--parent <packet>` names another.
+  A person typing `wpk start` in a packet's folder gets plain packets, as before.
+- **Requests too:** a packet made by a request (`requests.py`) is a sub-packet of the one that asked, on its board, so
+  that board's notes reach it. A request to a packet that already exists changes neither. The first phase 1 packets
+  (covsight-core-provenance, covsight-runs, covsight-view) were made without this on `main`, and moved by hand.
+- **Adopt:** `wpk parent <packet> <parent>` links existing ones, `--none` unlinks, and with only a packet it shows
+  its parent and subs. The covsight four are linked.
+- **Folders do not nest.** They stay in `/packets/<board>/<name>`.
+- **Board:** the parent's card has one roll-up line ("4 subs: 1 asking, 3 done"); a sub's card says `↳ parent`. Subs
+  keep their own column, so a question is not hidden. `/b/<board>?parent=<name>` shows one family.
+- **Closing** a parent with open subs is refused unless they are closed with it.
+- **Limits:** `[dispatch] max_depth = 2` and `max_open = 8` (unfinished subs of one parent).
+
+Not built: a budget for the whole tree. It comes with S3, the first thing that spends without you.
+
+The existing `spawn` children stay as they are: several workers in one repo. Sub-packets are for several repos.
+
+## 3. Check-in
+
+### Who a note is from (built)
+
+Every mailbox note used to reach a step as "Notes from the owner", which overrides its instruction, a request's
+result included. A note now has a sender:
+
+| Kind | Sent by | What it can do |
+|---|---|---|
+| owner | you, the board, or your own session in that packet | overrides the instruction |
+| parent | an agent working for the parent packet | changes the task; cannot grant push, merge, release or spending |
+| peer, result | any other packet; what a request brought back | information only |
+
+`wpk note` works the sender out. A session passing on your words to another packet adds `--owner`; a runner step
+cannot. This is a label, not a lock: an interactive agent could misuse `--owner`. Only owner notes count as
+your corrections in `learn.py`.
+
+### What a brief must say (built)
+
+Request briefs and dispatched objectives have a section **Constraints and decisions already made**, each with
+its reason. The check-in note will carry the same.
+
+### The check-in step (S3)
+
+When a sub-packet completes, fails or asks a question, its parent gets a note: outcome, deliverables,
+open items, and the path to the report. This reuses the request path (`requests.sync`, mailbox, wake) with
+two changes: a sub reports **every** batch, not only the first, and a **stopped** parent can be woken.
+
+| The parent is | What happens |
+|---|---|
+| open in your session | the note shows at your next prompt; no runner step |
+| running or sleeping in the runner | the note reaches this step or the next, as today |
+| parked or completed | a **check-in step** runs |
+
+A check-in step reads the notes, updates the plan, and chooses: accept, hand a sub its next batch, start
+the next planned packet, or ask you.
+
+- **What it may do alone** (decided 2026-12-22)**:** only what the plan you approved already names. New scope, new repos and
+  anything over budget become a question.
+- **When:** at once for a failure or a question. Otherwise once, when no sub is still running. The covsight run
+  would have had two: sphinx-covsight-ci's question at 18:20, and the wrap-up at 19:10.
+- **Off switch:** `checkin = "note"` leaves the note and a board item, and runs nothing.
+
+The same wake fixes item 3 above for ordinary requests.
+
+## 4. Dependencies and messages between subs
+
+covsight-trust had two different dependencies on core-trust: its *commits* (to test against) and its
+*release* (to publish). "Start B after A completes" covers neither well, so:
+
+- **A missing packet is not a finished one.** `waiting._done` counts a child that is gone as done. `packet:`
+  targets must not: gone, failed, or completed without the milestone all go to the parent to decide.
+- **Milestones.** A packet announces a named one: `wpk signal released -m "0.2.3 on PyPI"`. Completion is
+  the built-in milestone `done`.
+- **Hold the start:** recipe key `"after": ["covsight-core-trust@released"]`.
+- **Wait part-way:** `resume: wait packet:covsight-core-trust@released`, one more target kind in
+  `waiting.resolve`.
+- **Failure:** if the packet waited on fails or completes without the milestone, the waiter's parent is
+  woken to decide. No one waits forever.
+- **Cycles** are refused at dispatch.
+- **Messages between siblings: not yet.** Milestones cover what covsight needed. Add them only if S5 shows a
+  need; they would arrive as `peer` notes. A parent's note to a running sub works now (§3).
+
+## 5. Commit and push
+
+### Where the rule lived before S1
+
+| Place | Reaches | Strength |
+|---|---|---|
+| `~/.claude/CLAUDE.md`, "NEVER commit or push" | your interactive sessions only; steps run with `--setting-sources ""` | text |
+| `instruct-*.md`, `protocol.md`, the `wpk-dispatch` skill | some steps and dispatched objectives | text |
+| `bghook.py` | steps of packets that have `[deliver]` | enforced |
+| `boards/covsight.md` | steps of packets on that board | text, grants |
+
+**So a runner step in a Verilator packet is not blocked from pushing.** I fed the hook
+`git push origin mballance/class-debug`: without `[deliver]` it lets it through, and no packet in
+`/packets/verilator` has `[deliver]`. The blanket rule annoys you elsewhere and does not guard the case it was
+written for.
+
+### The new rule
+
+Refused, for agents and for wpk's own delivery:
+
+1. Any push to `mballance/verilator` on a branch that has an **open PR**, drafts included.
+2. Any push to `verilator/verilator` itself. Your GitHub token has push rights there.
+3. Opening, reopening, marking ready or merging a PR on `verilator/verilator`: opening one starts the same CI
+   and notifies the same people.
+4. Any push to either repo when the PR lookup fails.
+
+Everything else may be committed and pushed when the task calls for it. Force pushes, moved tags and
+releases still need a grant such as `boards/covsight.md`.
+
+Items 2 to 4 go beyond what you asked. Without them the rule has holes.
+
+**How a PR is found:** the PRs belong to `verilator/verilator`, so listing PRs on the fork finds nothing. The
+lookup is `repos/verilator/verilator/pulls?state=open&head=mballance:<branch>`, done at push time, because
+a branch can gain a PR at any moment. Today you have no open PRs there, so rule 1 currently blocks no branch.
+
+### Enforcement (built 2026-12-22)
+
+`guard.py`; the repos are listed in `$WPK_HOME/guard.toml` (its own file: a server that does not know the section
+would reject it in `config.toml`). `wpk guard [status|install|remove]` shows and sets up the hooks on a host.
+
+- **Bash hook.** Every runner step has it, through `bghook.py`. Your interactive sessions have it through
+  `~/.claude/settings.json`. It refuses with the reason, and also refuses `--no-verify` and `core.hooksPath` in
+  these repos, `gh pr create|reopen|ready|merge|update-branch`, and the `gh api` calls that do the same.
+- **Git `pre-push` hook**, in every clone that has one of these remotes, present and future: conditional includes
+  in `~/.gitconfig` (`includeIf "hasconfig:remote.*.url:..."`), nothing written in the clones. It covers aliases and
+  scripts. It acts only when an agent runs git, and then runs the clone's own hook. A clone's own
+  `reference-transaction` or `post-index-change` hook would not run.
+- **`deliver.py` and `pr.py`** check before a push nobody pressed a button for. Push now and Open PR still work.
+
+`wpk guard allow <branch>` lets one agent push through within the hour, and `--pr` one pull request action. It
+refuses to run for an agent. Pushes to `verilator/verilator` cannot be allowed; make those yourself.
+
+Not covered: a raw HTTP call to GitHub (`curl`).
+
+### Text for `~/.claude/CLAUDE.md`
+
+> - Commit and push when the task calls for it. Never force-push, move a tag, or release without my say-so
+>   or a board note that grants it.
+> - **Verilator is the exception.** Never push to `verilator/verilator`, to a `mballance/verilator` branch
+>   with an open PR, or open or change a PR there, unless I say so in that message. It starts hours of CI and
+>   notifies many people. If you cannot tell whether a branch has a PR, do not push.
+
+## 6. Order of work
+
+| | What | Check |
+|---|---|---|
+| S1 (done) | Push guard, then the CLAUDE.md, skill and prompt wording | fake remotes: PR branch, plain branch, upstream, lookup down |
+| S2 (done) | Lineage fix, `wpk parent`, roll-up on the board, note senders, constraints in briefs | dispatch from a folder with no `$WPK_WPID`; adopt the covsight four |
+| S3 | Check-in notes and the check-in step; wake stopped requesters; tree budget | replay the covsight sequence with the fake model: two check-ins (a question, the wrap-up) |
+| S4 | `signal`, `after`, `wait packet:` | a waiter wakes on a milestone; a failure or a missing packet wakes the parent; a cycle is refused |
+| S5 | Real run: covsight phase 1 as a master packet | you only answer questions |
+| S6a (done) | Dividing work (§8): the planning rule, job sizes in every prompt | see what pss-bench-up-setup does with it |
+| S6b | Worktree children | a pilot |
+
+S1 came first: it was small, and it closed a gap that was open.
+
+## 7. Not checked
+
+- Whether pushing a branch without a PR starts CI in the fork itself. Actions is enabled there. It would
+  cost runner time but involve nobody upstream.
+- Whether Codex sessions outside wpk are recognised by the `pre-push` hook (it looks for `CODEX_*` variables).
+
+## 8. Dividing the work
+
+Asked 2026-12-22: should pss-bench-up-setup have been divided? Read from its journal and step transcripts.
+
+**What it did.** 99 runner steps, 23.8 hours of step time, about $116, one step at a time. It never
+spawned a child or used a sub-agent.
+
+**What it waited for.** 19.8 of the 23.8 hours (83%) were spent inside tool calls, mostly builds and simulations:
+
+| | Hours |
+|---|---|
+| `dfm` (builds and grouped runs) | 8.6 |
+| `run_cases.sh` | 9.5 |
+| other shell commands, some of them simulations | 10.7 |
+
+(The rows add up to more than 19.8 because calls overlap.) Its jobs have 2 cores and 6 GB, `c2`, on hosts with 32 and
+28. Its own notes say "max 2 cores". Its `project.toml` has no `sizes`, so it was never told that larger jobs exist.
+**More cores come before more agents here.** How much faster `c8` is has not been measured.
+
+**What could have been divided.** By my reading of the milestones, not tested:
+
+| Milestones | Divide? |
+|---|---|
+| M1-M5: bench, reference model, handshakes, linked lists | no: each builds on the last, in the same model files |
+| M6: rings, pause, bus errors, pass-through, reset | partly: separate tests, but shared model and checker |
+| M7: coverage groups, then tests for the gaps | yes, once the coverage structure was committed |
+| M8: configurations B and C, the 31-channel one, five separate tests | yes, after phase 1 (the switch) is committed |
+
+wpk could not have done this safely: children in one repo share one folder until worktree children exist
+(`parallel-packets-research.md` P1, P2). It also never raises the question: `instruct-outline.md` says to work only on
+the active item, and `instruct-plan-only.md` asks for an order, not for what depends on what.
+
+**Built (S6a).** In `protocol.md`, "Working through a plan", and in the plan-only instruction:
+
+- An item that needs others first says so (`- after: 3.2`); one without that could run beside its neighbours.
+- One line at the top of the outline, `Limit: cores | order | owner`, checked again at each batch or phase.
+- What to do about each:
+
+  | Limited by | Use |
+  |---|---|
+  | cores | independent runs at once, and a larger job size |
+  | order, with independent items | sub-agents for reading and contained changes; a request for another repo; larger pieces are named in the summary |
+  | order, one thing on another | nothing: go on one step at a time |
+  | the owner | ask everything open in one go |
+
+- Divide only if at least two items take several steps each, touch different files, have their own check, and what
+  they share is already committed.
+- **Job sizes.** A project with one size is now told what its job has and which larger sizes exist. A step can ask
+  for one with `sets: {sizes: [c2, c8]}`: your yes applies it.
+
+**Not built (S6b):** children with their own worktree. Until then wpk cannot hand out larger pieces of one repo.
+
+M8 phases 2 and 3 would be a good pilot for worktree children; the pilot is still open in
+`parallel-packets-research.md`.

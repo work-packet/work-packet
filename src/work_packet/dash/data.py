@@ -755,10 +755,13 @@ def _board(h, now, rows):
         c["board"] = on
         # A packet made for you whose first session has not started (agent-dispatch.md §6.3).
         c["kickoff"] = os.path.exists(os.path.join(e["path"], "kickoff.md"))
-        c["batch"] = (origin(e) or {}).get("batch") or ""
+        og = origin(e) or {}
+        c["batch"] = og.get("batch") or ""
+        c["parent_wpid"] = og.get("parent")
         if rows is not None:
             rows += packet_rows(e, on, nodes)
         cols[c["column"]].append(c)
+    families([c for v in cols.values() for c in v])
     deadlines([c for v in cols.values() for c in v], h, now)
     stepcache.sweep(h or registry.home())
     # Sleepers soonest first; the rest by name.
@@ -766,6 +769,42 @@ def _board(h, now, rows):
     for c in cols.values():
         c.sort(key=lambda k: ((k["root"] or {}).get("wake_at") or far, k["name"]))
     return cols, broken
+
+
+def families(cards):
+    """Sub-packets on their cards (docs/sub-packets.md §2): ``parent``, a project
+    name or None, and ``subs``, None or ``{n, text, names, asks}``, the roll-up."""
+    roots = {c["root"]["wpid"]: c for c in cards if c.get("root")}
+    kids = {}
+    for c in cards:
+        w = c.get("parent_wpid")
+        p = roots.get(w)
+        if p is None and w:                     # made from a session in a child run
+            d = _dispatcher("packet:" + w)
+            p = next((x for x in cards if x["name"] == d["project"]), None)
+        c["parent"] = p["name"] if p is not None and p is not c else None
+        c["subs"] = None
+        if c["parent"]:
+            kids.setdefault(c["parent"], []).append(c)
+
+    def state(c):
+        s = (c.get("root") or {}).get("state")
+        return ("running" if c.get("running") else "done" if s == "COMPLETED" or
+                c.get("lifecycle") == "done" else
+                {"NEEDS_INPUT": "asking", "FAILED": "failed", "PAUSED": "parked"}.get(
+                    s, "waiting"))
+    for c in cards:
+        ks = kids.get(c["name"])
+        if not ks:
+            continue
+        n = {}
+        for k in ks:
+            n[state(k)] = n.get(state(k), 0) + 1
+        c["subs"] = {"n": len(ks), "names": sorted(k["name"] for k in ks),
+                     "asks": n.get("asking", 0) + n.get("failed", 0),
+                     "text": "%d sub%s: %s" % (len(ks), "" if len(ks) == 1 else "s", ", ".join(
+                         "%d %s" % (n[k], k) for k in ("asking", "failed", "running", "waiting",
+                                                       "parked", "done") if k in n))}
 
 
 def deadlines(cards, h=None, now=None):
@@ -2285,6 +2324,7 @@ def origin(entry):
         d = load_toml(path)
     except (OSError, ValueError):
         d = {}
+    from .. import lineage
     o, pr = d.get("origin"), d.get("pr")
     out = None
     if isinstance(o, dict) and o:
@@ -2296,12 +2336,13 @@ def origin(entry):
         out = {"label": label.strip(), "url": o.get("url") or "",
                "forge": bool(o.get("forge") and o.get("repo")),
                "pr": pr if isinstance(pr, dict) and pr.get("url") else None,
-               "by": _dispatcher(o.get("by")), "batch": o.get("batch") or ""}
+               "by": _dispatcher(o.get("by")), "batch": o.get("batch") or "",
+               "parent": lineage.parent_wpid(o)}
     from .. import deliver                    # docs/agent-dispatch.md §5.4
     b = deliver.badge(entry)
     if b is not None:
         out = dict(out or {"label": "", "url": "", "forge": False, "pr": None, "by": None,
-                           "batch": ""}, deliver=b)
+                           "batch": "", "parent": None}, deliver=b)
     _ORIGIN[path] = (mt, out)
     return out
 

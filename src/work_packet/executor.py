@@ -847,6 +847,21 @@ def _size_list(st):
     return [sconfig.size(cfg, n) for n in sconfig.allowed_sizes(cfg, st.sizes)]
 
 
+def _larger_sizes(st):
+    """Job sizes with more cores than any this project allows, for a cluster's jobs
+    (a local step is not held to its size's cores)."""
+    from .sched import config as sconfig
+    try:
+        cfg = sconfig.load()
+    except registry.ConfigError:
+        return []
+    mine = sconfig.allowed_sizes(cfg, st.sizes)
+    if cfg.get("backend", "local") == "local" or not mine:
+        return []
+    top = max(sconfig.size(cfg, n).cpus for n in mine)
+    return [z for z in sconfig.sizes(cfg).values() if z.cpus > top]
+
+
 def _check(pkt, st, snap, res):
     """(why the attempt cannot commit or None, the memento's meta)."""
     after = _snapshot(pkt)
@@ -968,7 +983,8 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
                         state_dir=pkt.state_dir,
                         handoffs=handoffs,
                         last_attempt=_last_attempt(pkt, n), notes=queued,
-                        sizes=_size_list(st), requests=_requests_section(pkt),
+                        sizes=_size_list(st), more_sizes=_larger_sizes(st),
+                        requests=_requests_section(pkt),
                         wider_notes=_wider_notes(st.project_dir))
     fsutil.atomic_write(os.path.join(sd, "prompt.md"), text)
     # 7. step-start, then 5. snapshot (so the journal line is part of it).

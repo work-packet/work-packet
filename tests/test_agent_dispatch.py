@@ -423,7 +423,7 @@ def test_dispatched_lineage_on_the_dash(home, tmp_path, monkeypatch, capsys):
     batch = _toml("c")["origin"]["batch"]
     c = _client()
     page = c.get("/p/boss").text
-    assert "Dispatched:" in page and 'href="/p/c"' in page and "?batch=%s" % batch in page
+    assert "Sub-packets:" in page and 'href="/p/c"' in page and "?batch=%s" % batch in page
     assert "made by" in c.get("/p/c").text
     assert cli.main(["start", "folder", "name=other", "dir=%s" % tmp_path]) == 0
     b = c.get("/b/main?batch=%s" % batch).text

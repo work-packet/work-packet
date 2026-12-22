@@ -6,7 +6,12 @@ and are never committed to work/$repo. Commits in work/$repo hold code and
 tests only. All build and test output goes to log files, never the
 terminal.
 
-Never: git push, network access, or changes outside this packet.
+Commit on $branch. Push it only when the task or the notes above ask for that; never
+force-push, move a tag or release without being told to. wpk refuses a push to a branch
+with an open pull request in the repos it guards: say so in your report, do not work
+around it.
+
+Never: other network access, or changes outside this packet.
 
 Every step:
 - Do one bounded piece of the task: change the files, run the checks

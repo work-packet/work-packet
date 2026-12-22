@@ -588,6 +588,10 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         batch = request.query_params.get("batch", "")
         if batch:               # one dispatch's packets (docs/agent-dispatch.md §5.2)
             cols = {k: [c for c in v if c.get("batch") == batch] for k, v in cols.items()}
+        family = request.query_params.get("parent", "")
+        if family:              # a packet and its sub-packets (docs/sub-packets.md §2)
+            cols = {k: [c for c in v if family in (c["name"], c.get("parent"))]
+                    for k, v in cols.items()}
         bset = await run_in_threadpool(board_settings, name)
         snap = await run_in_threadpool(dsched.snapshot, home)
         watchers = await run_in_threadpool(data.watchers, home, name)
@@ -602,7 +606,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                       waiting=dsched.waiting(snap), watchers=watchers, captures=ib["entries"],
                       inbox_requests=ib["requests"], inbox_projects=ib["projects"],
                       side=side, here=here, main_board=registry.DEFAULT_BOARD,
-                      batch=batch, bset=bset)
+                      batch=batch, family=family, bset=bset)
 
     def starters_dispatched(wpids):
         from .. import starters

@@ -252,7 +252,7 @@ def handoff_section(handoffs):
 
 def build(*, status, last_summary, instruction, step, attempt, max_attempts,
           now, tz, children=(), agent_md=None, state_dir=None, handoffs=(),
-          last_attempt="", notes=(), sizes=(), requests="", wider_notes=()):
+          last_attempt="", notes=(), sizes=(), more_sizes=(), requests="", wider_notes=()):
     """The prompt text. ``now`` is aware UTC; ``tz`` a tzinfo for local display.
     ``wider_notes``: ``(title, text)`` sections above the project's notes (board
     notes, your notes, delivery: docs/agent-dispatch.md §4.2)."""
@@ -278,7 +278,7 @@ def build(*, status, last_summary, instruction, step, attempt, max_attempts,
         last_summary=(last_summary or "").strip() or "None: this is the first step.",
         children=children_table(children), agent_md=agent,
         state=state_files(state_dir) if state_dir else "Not shown.",
-        sizes=sizes_section(sizes), instruction=(instruction or "").strip())
+        sizes=sizes_section(sizes, more_sizes), instruction=(instruction or "").strip())
 
 
 NOTES_CAP = 4096
@@ -292,11 +292,23 @@ def capped(text, cap=NOTES_CAP):
     return text[:cap].rsplit("\n", 1)[0] + "\n\n(cut here: `wpk context` shows the rest)"
 
 
-def sizes_section(sizes):
-    """The job sizes the next step may ask for (docs/scheduler.md §5.2), or ""
-    when the project allows only one. ``sizes``: ``sched.config.Size`` list."""
+def sizes_section(sizes, more=()):
+    """The job sizes the next step may ask for (docs/scheduler.md §5.2).
+    ``sizes``: ``sched.config.Size`` list. With only one, "" or, given ``more`` (larger
+    ones the owner could allow), what this job has and how to ask for them: a
+    packet that waits hours for simulations must know that it has 2 cores."""
     if len(sizes) < 2:
-        return ""
+        if not sizes or not more:
+            return ""
+        out = ["## This step's job", "",
+               "It has %s; use no more than that at once. If the work mostly waits for builds, "
+               "simulations or tests that could run at the same time, ask the owner to allow a "
+               "larger size, with a question that has `sets: {sizes: [%s, <larger>]}`. Then a "
+               "memento asks for it with `size: <name>`. There are:" % (
+                   sizes[0].describe(), sizes[0].name), ""]
+        out += ["- `%s`: %s%s" % (z.name, z.describe(),
+                                  ": " + z.description if z.description else "") for z in more]
+        return "\n".join(out) + "\n\n"
     out = ["## Job sizes", "",
            "Each step runs in a job of one size. To give the next step a different "
            "one, add `size: <name>` to the memento; it holds for that step only. Ask "

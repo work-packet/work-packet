@@ -91,12 +91,13 @@ def corrections(h=None):
         for w in wpids:
             pkt = Packet(layout.run_dir(e["path"], w))
             for n in notes.queued(pkt):
-                put("note:" + n["id"], n.get("text"), e["name"], w, n.get("t"), "note")
+                if notes.kind_of(n) == "owner":     # only yours are corrections
+                    put("note:" + n["id"], n.get("text"), e["name"], w, n.get("t"), "note")
             for r in _journal(pkt.journal_path):
                 typ = r.get("type")
                 if typ == "commit-begin":
                     for n in (r.get("decision") or {}).get("notes") or ():
-                        if isinstance(n, dict) and n.get("id"):
+                        if isinstance(n, dict) and n.get("id") and notes.kind_of(n) == "owner":
                             put("note:" + n["id"], n.get("text"), e["name"], w, n.get("t"),
                                 "note")
                 elif typ in ("admin", "handoff"):

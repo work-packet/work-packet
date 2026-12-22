@@ -107,6 +107,10 @@ description: Leave a note for the wpk runner working on the current work packet;
 
 In the packet's folder: `{wpk} note . -m "<note>"`. Keep it to what the runner
 needs to know or do differently. Tell the user it was sent.
+
+To another packet: `{wpk} note <packet> -m "<note>"`. It arrives marked as from
+this packet, and cannot grant permission to push, merge or release. Add `--owner`
+only to pass on what the user told you to say.
 """,
     "wpk-todo": """---
 name: wpk-todo
@@ -140,7 +144,9 @@ If any of these is ambiguous or missing, ask; never guess a repo or a board.
 
 **2. Write each packet's objective** for an agent that has not seen this
 session: the goal, its slice of the work, the files or tests involved, how to
-check it, what "done" means, and the branch it works on. Give each packet its
+check it, what "done" means, and the branch it works on. Include a section
+"Constraints and decisions already made": what this session or the user has
+settled that the agent must not reopen, each with its reason. Give each packet its
 own branch (`branch=`, or the repo's branch prefix does it). Data the agent
 needs (a testcase, its slice of a list) goes in `inputs` (files, or
 `{"name": ..., "text": ...}`); it lands in the packet's state/.
@@ -148,7 +154,10 @@ needs (a testcase, its slice of a list) goes in `inputs` (files, or
 **3. Delivery.** Only when the user asked for it ("push when done", "open a
 PR"): `"deliver": "push"` (or `draft-pr`, `pr`). wpk pushes the branch when the
 packet completes, so the objective says "commit on your branch", never "push":
-the agent does not push. If they said "once the tests pass", add
+the agent does not push. Without delivery, do not write a "do not push" rule of
+your own into the objective: say what may be pushed, merged or released if the
+user or the board's notes said so, and otherwise leave it out. wpk itself keeps
+agents off branches with an open pull request in the repos it guards. If they said "once the tests pass", add
 `"gate": "<the test command>"`.
 
 **4a. Several packets for the runner.** Write the list and dry-run it:
@@ -164,7 +173,9 @@ JSON
 
 Show the user what it says (names, folders, branches, delivery) and get a yes.
 Then run the same with `--json` instead of `--dry-run`, and tell them what was
-made, with each packet's `url`.
+made, with each packet's `url`. Run it in this packet's folder: the new packets
+become its sub-packets (`--sibling` if they are not part of its work; `--parent
+<name>` for another packet's).
 
 **4b. One packet the user works on in VS Code** ("a VS Code packet", "open
 it", "I want to look at it"): the same fields with one starter, and `--open`

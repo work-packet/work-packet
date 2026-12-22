@@ -217,12 +217,21 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=Fal
             # The requester's board's packet directory (docs/agent-dispatch.md §3);
             # else beside the requester's folder, never inside it (its repo).
             dest = os.path.abspath(path) if path else _new_dir(proj, to, h)
-            extra = {"setup": {"repo": [dict(r) for r in meta["repo"]]}} if meta.get("repo") \
-                else None
+            # Its sub-packet, on its board (docs/sub-packets.md §2): that board's notes are
+            # its rules too. No depth or count limit here: the owner said yes to this one.
+            me = next((x for x in registry.entries(h) if os.path.realpath(x["path"])
+                       == os.path.realpath(proj)), None)
+            extra = {"origin": {"by": "packet:%s" % pkt.wpid,
+                                "parent": load_project(proj)["root"]}}
+            if meta.get("repo"):
+                extra["setup"] = {"repo": [dict(r) for r in meta["repo"]]}
             try:
                 plan = project.new(to, text, path=dest, paused=True, h=h, extra=extra)
             except (ProjectError, OSError) as ex:
                 raise RequestError("new project %s: %s" % (to, ex)) from None
+            if me is not None:
+                registry.move(plan.name, registry.board_of(
+                    me, [b["name"] for b in registry.boards(h)]), h)
             root = Packet(layout.run_dir(plan.path, plan.root))
             _start(plan.path, root, pname, by)
             created = True
@@ -328,7 +337,8 @@ def deliver(e, text, outcome, by, h=None):
     nid = e["note"]
     if not os.path.exists(os.path.join(notes.inbox(pkt), nid + ".json")) and \
             not _consumed(pkt, nid):
-        notes.add(pkt, e.get("result") or text, by, nid=nid)
+        notes.add(pkt, e.get("result") or text, by, nid=nid, kind="result",
+                  src=e["to"].get("project"))
     try:
         m = pkt.load_status()[0]
         if m["state"] == "SLEEPING" and (m.get("waiting_on") is None or "request:%s" % e["id"]
@@ -495,6 +505,6 @@ def section(wpid, h=None):
         return ""
     out = ["## Requests", "",
            "Work this task handed to another agent (state/requests/). A result comes "
-           "back as a note from the owner.", ""]
+           "back under \"From other packets\".", ""]
     out += ["- " + describe(e) for e in es]
     return "\n".join(out) + "\n\n"

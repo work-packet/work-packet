@@ -10,7 +10,7 @@
     {% if state == "SLEEPING" and not running %}<label class="muted"><input type="checkbox" name="wake" value="1"> and wake it now</label>{% endif %}</div>
   {% if queued %}
   <div class="muted" style="font-size:12px;margin-top:6px">Queued, until a step that saw them commits:</div>
-  <ul style="margin:4px 0 0 0;font-size:13px">{% for n in queued %}<li><span class="muted">{{ n.t }} {{ n.by }}:</span> {{ n.text }}</li>{% endfor %}</ul>
+  <ul style="margin:4px 0 0 0;font-size:13px">{% for n in queued %}<li><span class="muted">{{ n.t }} {{ n.src ~ " " if n.src }}{{ n.by }}{{ " (not the owner)" if n.kind and n.kind != "owner" }}:</span> {{ n.text }}</li>{% endfor %}</ul>
   {% endif %}
 </form>
 {%- endif %}

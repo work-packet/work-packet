@@ -14,7 +14,7 @@ completes (``sync``, polled by the runner beside its watchers).
 import os
 import subprocess
 
-from . import layout, registry, schema
+from . import guard, layout, registry, schema
 from .tomlio import load_toml
 
 MODES = ("off", "draft", "ready")
@@ -153,6 +153,12 @@ def open_pr(name, h=None, draft=False, dry_run=False, by="wpk"):
     out.pop("origin")
     if dry_run:
         return out
+    if by in ("deliver", "watch") or guard.is_agent():  # nobody pressed Open PR
+        try:
+            guard.check_pull(t["repo"], h, use=True)
+            guard.check_push(t["folder"], "origin", [t["branch"]], h)
+        except guard.Refused as ex:
+            raise PRError(str(ex)) from None
     _git(t["folder"], "push", "-u", "origin", "%s:%s" % (t["branch"], t["branch"]))
     out["pushed"] = True
     f = forges.get(t["forge"], h)

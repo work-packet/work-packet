@@ -103,6 +103,7 @@
 <div class="panel" style="margin-bottom:12px"><p class="muted" style="margin:0">Nothing on this board yet. Drag a card onto <strong>{{ here.name }}</strong> in the side tab, or use the Board setting on a project's page.</p></div>
 {% endif %}
 {% if batch %}<p class="panel" style="margin-bottom:12px">Showing the packets made together in <strong>{{ batch }}</strong>. <a href="/b/{{ here.name|urlencode }}">Show all</a></p>{% endif %}
+{% if family %}<p class="panel" style="margin-bottom:12px">Showing <strong>{{ family }}</strong> and its sub-packets on this board. <a href="/b/{{ here.name|urlencode }}">Show all</a></p>{% endif %}
 <div class="board">
 {% for col in columns %}
   <section class="col" id="col-{{ loop.index }}" data-follow="no" data-col="{{ col }}">
@@ -141,6 +142,8 @@
       {% elif c.column == "Done" %}{% set brief = c.lifecycle ~ (" · finished " ~ c.finished if c.finished else "") %}
       {% else %}{% set brief = c.ball.text %}{% endif %}
       <div class="brief {{ 'err' if k == 'failure' }}">{% if c.running %}<span class="state running pulse">RUN</span> {% endif %}{{ brief }}</div>
+      {% if c.parent %}<div class="stat" title="sub-packet of {{ c.parent }}">↳ {{ c.parent }}</div>{% endif %}
+      {% if c.subs %}<div class="stat{{ " err" if c.subs.asks }}" title="{{ c.subs.names|join(", ") }}">{{ c.subs.text }}</div>{% endif %}
       {% if c.root and c.root.summary and c.root.summary != brief %}<div class="stat">{{ c.root.summary }}</div>{% endif %}
       <div class="peek">
         <div><span class="pk-name">{{ c.name }}</span> <span class="pk-col">· {{ c.column }}</span></div>
@@ -178,6 +181,8 @@
       {% if c.root and c.root.summary %}<div class="sum">{{ c.root.summary }}</div>{% endif %}
       {% if c.intent %}<div class="intent">Next: {{ c.intent }}</div>{% endif %}
       {{ pz.draft(c, "/b/" ~ (here.name|urlencode)) }}
+      {% if c.parent %}<div class="asof">sub-packet of <a href="/p/{{ c.parent|urlencode }}">{{ c.parent }}</a></div>{% endif %}
+      {% if c.subs %}<div class="asof{{ " err" if c.subs.asks }}"><a href="/b/{{ here.name|urlencode }}?parent={{ c.name|urlencode }}">{{ c.subs.text }}</a></div>{% endif %}
       {% if c.split_of %}<div class="asof">split of <a href="/p/{{ c.split_of|urlencode }}#split">{{ c.split_of }}</a></div>{% endif %}
       {% if c.since and c.root.summary %}<div class="asof">as of {{ c.since.as_of }}{% if c.since.active %} · <span class="stale" title="a session of this packet was active after its status was written">session {{ "active now" if c.since.live and c.since.active == "now" else "open, last active " ~ c.since.active if c.since.live else "active " ~ c.since.active }}{% if c.since.edits %} · {{ c.since.edits }} edit{{ "s" if c.since.edits != 1 }} since{% endif %}</span>{% endif %}</div>{% endif %}
       <div class="counts">

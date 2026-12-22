@@ -59,8 +59,8 @@ pre.diff .hunk { background: var(--hunk); color: var(--muted); }
     </dl>
     {% else %}<p class="muted">No <code>meta.json</code> yet{% if s.info.outcome == "running" %}: the model is still running{% endif %}.</p>{% endif %}
     {% if s.notes %}
-    <h2>Notes from the owner</h2>
-    <ul class="panel" style="font-size:13px">{% for n in s.notes %}<li><span class="muted">{{ "in the prompt" if n.how == "prompt" else "mid-step" }}{% if n.at %}, {{ n.at }}{% endif %}{% if n.by %}, from {{ n.by }}{% endif %}:</span> {{ n.text or "(text not kept)" }}</li>{% endfor %}</ul>
+    <h2>Notes</h2>
+    <ul class="panel" style="font-size:13px">{% for n in s.notes %}<li><span class="muted">{{ "in the prompt" if n.how == "prompt" else "mid-step" }}{% if n.at %}, {{ n.at }}{% endif %}{% if n.kind == "parent" %}, from the parent packet{% elif n.kind == "result" %}, a request's result from{% elif n.kind == "peer" %}, from packet{% endif %}{% if n.src %} {{ n.src }}{% endif %}{% if n.by %}{{ ", from " if n.kind == "owner" else ", " }}{{ n.by }}{% endif %}:</span> {{ n.text or "(text not kept)" }}</li>{% endfor %}</ul>
     {% endif %}
     {% if s.fork %}
     <h2>Open in Claude Code</h2>
