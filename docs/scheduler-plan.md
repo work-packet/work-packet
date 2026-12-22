@@ -830,7 +830,7 @@ Decisions while building:
 | Q3 board | done (render-checked at 1400 and 390 wide) | 9 |
 | Q4 SLURM, login node | done against the fake; Q4.8 live waits | 13 + 6 + shared |
 | Q5 IDE in a slot | done against the fakes; Q5.4 live waits | 7 |
-| Q6 LSF | done against the fake; Q6.1, Q6.4 wait | 4 + shared 18 |
+| Q6 LSF | done against the fake; Q6.1, Q6.4 wait for the built-in backend. A custom LSF backend runs in a corporate environment (owner, 2026-12-22); see `lsf-backend-plan.md` | 4 + shared 18 |
 
 Suite: 529 tests before the build, 638 after. No earlier test was
 changed; the fakes gained knobs (`WPK_FAKE_COST`, `WPK_FAKE_QUOTA`, the

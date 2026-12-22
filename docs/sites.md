@@ -312,7 +312,7 @@ A size in `[sched.sizes.<name>]` (scheduler.md §5.2) may carry, beyond
 |---|---|
 | `resources` | LSF `-R` text, merged with wpk's own (select and-ed, rusage joined, span replaced) |
 | `constraint` | SLURM `--constraint` |
-| `env` | shell lines run on the node before `wpk step` (SLURM node script; not used by LSF yet) |
+| `env` | shell lines run on the node before `wpk step` (slurm and lsf) |
 | `label`, `description` | shown in pickers and the step prompt's size list |
 
 ```toml
