@@ -137,7 +137,7 @@ SCHED_DEFAULTS = {                    # docs/scheduler.md §10
     "backend": "local",                # local | slurm | lsf
     "cores": 0,                        # pool limits; 0 or "" = no limit
     "mem": "",
-    "jobs": 0,                         # 0: max_concurrent
+    "jobs": 0,                         # 0: max_concurrent; "auto": the nodes' room, under it
     "default_size": "look",
     "spare_size": "look",              # background leaves room for one of these
     "backfill_for": "10m",
@@ -813,6 +813,8 @@ def validate_sched(t):
         out.append(_err("sched.backend", "must be one of %s" % ", ".join(known)))
     for k in ("cores", "jobs"):
         v = t.get(k, 0)
+        if k == "jobs" and v == "auto":
+            continue
         if not (is_int(v) and v >= 0):
             out.append(_err("sched." + k, "must be a whole number >= 0 (0: no limit)"))
     if t.get("mem", ""):

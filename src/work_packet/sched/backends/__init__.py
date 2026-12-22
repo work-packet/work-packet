@@ -73,6 +73,16 @@ class Backend:
         """{ref: job name} of every job this pool has in the batch system."""
         raise NotImplementedError
 
+    def nodes(self):
+        """The nodes and what each has free (``capacity.Node``), for ``[sched]
+        jobs = "auto"``; None: this backend cannot say."""
+        return None
+
+    def placement(self, nodes, size):
+        """``[(node, cpus, mem_mb)]``: which of ``nodes`` a job of ``size`` may run
+        on, likeliest first, and what it would take there."""
+        return [(n, size.cpus, size.mem_mb) for n in nodes]
+
     def close(self):
         pass
 

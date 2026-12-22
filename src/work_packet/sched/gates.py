@@ -71,6 +71,7 @@ class Ctx:
     ledger: object = None            # budget.ledger(): every step's spend
     reserve: object = None           # config.Size: IDE room agents never use ([sched.ide] reserve)
     ide_waiting: list = field(default_factory=list)   # IDE requests with no room yet
+    capacity: object = None          # capacity.Capacity: the nodes' room ([sched] jobs = "auto")
     retry: dict = field(default_factory=dict)          # jobs.retries(): wpid -> marker
 
 
@@ -161,6 +162,13 @@ def too_big(it, ctx):
     if lim.mem_mb and s.mem_mb > lim.mem_mb:
         return Reason("too_big", "size %s needs %s; the pool has %s"
                       % (s.name, fmt_mem(s.mem_mb), fmt_mem(lim.mem_mb)))
+    if ctx.capacity is not None:
+        could = ctx.capacity.could(s)
+        if not could:
+            return Reason("too_big", "no node can run a %s job (%s)" % (s.name, s.describe()))
+        if not any(n.up for n in could):    # not "room": it must not block the others
+            return Reason("node", "every node that can run a %s job is out of service (%s)"
+                          % (s.name, ", ".join(n.describe() for n in could)))
     return None
 
 
@@ -192,7 +200,11 @@ def fits(it, ctx):
     mem = s.mem_mb + (res.mem_mb if res is not None else 0)
     short = _free_after(ctx, cpus, mem)
     if short is None:
-        return None
+        cap = ctx.capacity
+        if cap is None or cap.fits(s, *([res] if res is not None else [])):
+            return None
+        return Reason("room", "no node has room for a %s job (free: %s)"
+                      % (s.name, "; ".join(n.describe() for n in cap.could(s))))
     u, lim = ctx.usage, ctx.limits
     have = {"cores": "%d of %d cores in use" % (u.cores, lim.cores),
             "mem": "%s of %s in use" % (fmt_mem(u.mem_mb), fmt_mem(lim.mem_mb)),
@@ -210,7 +222,9 @@ def spare_room(it, ctx):
     lim, u = ctx.limits, ctx.usage
     short = (lim.cores and u.cores + cpus > lim.cores) or \
         (lim.mem_mb and mem and u.mem_mb + mem > lim.mem_mb) or \
-        (lim.jobs and u.jobs + 2 > lim.jobs)
+        (lim.jobs and u.jobs + 2 > lim.jobs) or \
+        (ctx.capacity is not None and
+         not ctx.capacity.fits(s, sp, *([res] if res is not None else [])))
     if short:
         return Reason("spare", "background work leaves room for one %s job" % sp.name)
     return None
@@ -220,6 +234,11 @@ def backfill(it, ctx):
     b = ctx.blocker
     if b is None or b is it or b.waited_s < ctx.backfill_for_s:
         return None
+    cap = ctx.capacity
+    if cap is not None and _free_after(ctx, b.size.cpus, b.size.mem_mb) is None:
+        n = cap.pick(it.size)               # it waits for a node, not for the pool
+        if n is not None and n not in cap.could(b.size):
+            return None
     return Reason("backfill", "waiting behind %s %s (%s), which needs room first"
                   % (b.project, b.wpid[:8], b.size.name))
 
@@ -261,6 +280,8 @@ def plan(items, ctx, order, limit=None):
             break
         start.append(pick)
         ctx.usage.add_item(pick)
+        if ctx.capacity is not None:
+            ctx.capacity.take(pick.size)
         if ctx.budget is not None:
             ctx.budget.reserve(pick)
         remaining.remove(pick)

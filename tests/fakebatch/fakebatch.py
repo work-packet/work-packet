@@ -390,7 +390,34 @@ def scancel(args):
     return code
 
 
-COMMANDS = {"sbatch": sbatch, "squeue": squeue, "sacct": sacct, "scancel": scancel}
+def scontrol(args):
+    """``show node -o``, from ``nodes.json`` ([{name, cpus, mem, ...}]; default one
+    big ``fake1``). Running jobs are allocated on ``fake1``. ``nodes_fail``: exit 1."""
+    if os.path.exists(os.path.join(DIR, "nodes_fail")):
+        sys.stderr.write("slurm_load_node error: Unable to contact slurm controller\n")
+        return 1
+    try:
+        with open(os.path.join(DIR, "nodes.json")) as fp:
+            nodes = json.load(fp)
+    except OSError:
+        nodes = [{"name": NODE, "cpus": 64, "mem": 262144}]
+    for n in nodes:
+        run = [j for j in all_jobs() if j["state"] == "RUNNING"] if n["name"] == NODE else []
+        cpus = n.get("alloc", 0) + sum(j["cpus"] for j in run)
+        mem = n.get("alloc_mem", 0) + sum(int(j["mem"].rstrip("M") or 0) for j in run)
+        print("NodeName=%s Arch=x86_64 CoresPerSocket=16  CPUAlloc=%d CPUEfctv=%d CPUTot=%d "
+              "CPULoad=0.05 AvailableFeatures=%s ActiveFeatures=%s Gres=(null) "
+              "OS=Linux 6.8.0 #1 SMP  RealMemory=%d AllocMem=%d FreeMem=99 State=%s "
+              "ThreadsPerCore=%d Weight=%d Partitions=%s  Reason=%s"
+              % (n["name"], cpus, n["cpus"], n["cpus"], n.get("features", "(null)"),
+                 n.get("features", "(null)"), n["mem"], mem, n.get("state", "IDLE"),
+                 n.get("threads", 1), n.get("weight", 1), n.get("partitions", "batch,big"),
+                 n.get("reason", "none")))
+    return 0
+
+
+COMMANDS = {"sbatch": sbatch, "squeue": squeue, "sacct": sacct, "scancel": scancel,
+            "scontrol": scontrol}
 
 
 def main(name, args):

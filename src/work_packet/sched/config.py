@@ -188,16 +188,19 @@ def _lower(a, b):
 
 
 def pool_limits(cfg, h=None, now=None, jobs=None):
-    """The pool's limits: ``[sched]`` cores, mem and jobs (jobs 0 is
-    ``max_concurrent``; ``jobs`` overrides both, as ``wpk tick -j``), each
+    """The pool's limits: ``[sched]`` cores, mem and jobs (jobs 0 or
+    "auto" is ``max_concurrent``; ``jobs`` overrides both, as ``wpk tick -j``), each
     lowered by an unexpired ``sched/grant.toml``. A grant never raises a limit.
     An expired grant is ignored, with one ``grant_expired`` event."""
     from .. import clock
     from . import events
     now = now or clock.now()
+    fixed = cfg.get("jobs")
+    if fixed == "auto":                 # the nodes' room decides, under max_concurrent (§5.6)
+        fixed = 0
     lim = Limits(cores=cfg.get("cores") or 0,
                  mem_mb=schema.parse_mem(cfg["mem"]) if cfg.get("mem") else 0,
-                 jobs=jobs or cfg.get("jobs") or cfg.get("max_concurrent") or 1)
+                 jobs=jobs or fixed or cfg.get("max_concurrent") or 1)
     g, bad = read_grant(h)
     if bad:
         lim.notes.append("grant ignored: %s" % bad)

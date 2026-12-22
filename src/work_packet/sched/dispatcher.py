@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from .. import clock, credentials, frontmatter, registry, schema, scheduler
 from ..packet import Packet
-from . import authz, control, events, gates, jobs, queue
+from . import authz, capacity, control, events, gates, jobs, queue
 from . import config as sconfig
 from .backends import DONE, LOST, PENDING, RUNNING, BackendError, Task
 from .backends import get as get_backend
@@ -429,6 +429,22 @@ class Dispatcher:
                 events.append("cap", h=self.h, project=it.project, wpid=it.wpid, why=why)
         return out
 
+    def _capacity(self, ctx, items, now):
+        """The nodes' room for this fill, with ``[sched] jobs = "auto"``; None (only
+        the pool's limits hold) if nothing is due or the backend cannot say."""
+        if ctx.cfg.get("jobs") != "auto" or self.jobs or not items:
+            return None
+        try:
+            nodes = self.backend.nodes()
+        except BackendError as e:
+            log.warning("cannot read the nodes (%s); max_concurrent alone holds", e)
+            nodes = None
+        if not nodes:
+            return None
+        capacity.save(nodes, now, self.h)
+        return capacity.Capacity(nodes, self.backend.placement).settle(
+            jobs.all(self.h), capacity.record_size(ctx.cfg))
+
     def fill(self, only=None, limit=None):
         """Submit what may start now. ``only``: item keys to consider (one pass of
         ``wpk tick``). Returns the new job records."""
@@ -440,6 +456,7 @@ class Dispatcher:
             items = [it for it in items if it.key in only]
         items = self._caps(items, ctx)
         items = self._pauses(items)
+        ctx.capacity = self._capacity(ctx, items, now)
         out_ide = self._ides(ctx, now) if only is None else []
         start, reasons = gates.plan(items, ctx, queue.order, limit)
         if ctx.budget is not None:
@@ -501,6 +518,8 @@ class Dispatcher:
                 ctx.usage.add("ide", z.cpus, z.mem_mb, z.name, "ide")
             else:
                 ctx.usage.by_kind["ide"] = ctx.usage.by_kind.get("ide", 0) + 1
+                if ctx.capacity is not None:
+                    ctx.capacity.take(z)
             events.append("submitted", h=self.h, job=rec.id, ref=rec.ref, kind="ide",
                           key=rq["key"], size=z.name, by=rec.by)
             out.append(rec)

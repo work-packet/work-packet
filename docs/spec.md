@@ -77,7 +77,7 @@ A **duration** is a string `<int><unit>`, unit `s`, `m` or `h`: `90s`,
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `backend` | string | `local` | `local`, `slurm` or `lsf`: where steps run |
-| `cores`, `jobs` | int ≥ 0 | 0 | pool limits; every job's size counts, pending ones too. 0 cores: no limit; 0 jobs: `max_concurrent` |
+| `cores`, `jobs` | int ≥ 0 | 0 | pool limits; every job's size counts, pending ones too. 0 cores: no limit; 0 jobs: `max_concurrent`. `jobs = "auto"`: a step starts when a node has room for its size, with `max_concurrent` as the ceiling (`slurm`; other backends: `max_concurrent` alone) |
 | `mem` | memory | none | pool memory limit |
 | `default_size` | name | `look` | the size a step gets when nothing names one |
 | `spare_size` | name | `look` | a `background` step starts only if one job of this size would still fit |

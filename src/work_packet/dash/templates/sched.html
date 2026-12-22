@@ -77,6 +77,7 @@ tr.go td.why { color: var(--COMPLETED); font-weight: 600; }
 </div>
 {% if snap.backend_down %}<div class="flash bad">The batch system is not answering ({{ snap.backend_down.why }}), since {{ snap.backend_down.t }}; submits are retried with backoff.</div>{% endif %}
 {% if lim.grant %}<p class="muted">Limits lowered by a grant from {{ lim.grant.by or "?" }}{% if lim.grant.expires %} until {{ lim.grant.expires }}{% endif %}.</p>{% endif %}
+{% if snap.nodes %}<p class="muted">Free on the nodes: {{ snap.nodes|join("; ") }}.</p>{% endif %}
 {% for n in lim.notes %}<p class="muted">{{ n }}</p>{% endfor %}
 
 {% if snap.budget %}

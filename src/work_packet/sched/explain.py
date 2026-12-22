@@ -3,8 +3,9 @@
 from datetime import timedelta
 
 from .. import clock, registry
-from . import control, gates, jobs, queue
+from . import capacity, control, gates, jobs, queue
 from . import config as sconfig
+from .backends import get as get_backend
 from .backends.local import Local
 
 
@@ -17,6 +18,9 @@ def snapshot(h=None, now=None, cfg=None):
     d = Dispatcher(home=h, backend=Local(h), cfg=cfg, now=lambda: now)
     items, ctx = d.context(now, cfg)
     held = gates.Usage.of(jobs.all(h))
+    cap = _capacity(cfg, h, now)
+    free = [n.describe() for n in cap.nodes] if cap is not None else []
+    ctx.capacity = cap
     budget = ctx.budget.describe() if ctx.budget is not None else None
     start, reasons = gates.plan(items, ctx, queue.order)
     rest = [it for it in items if it.key in reasons]
@@ -33,6 +37,7 @@ def snapshot(h=None, now=None, cfg=None):
         "usage": {"cores": held.cores, "mem_mb": held.mem_mb, "jobs": held.jobs,
                   "by_size": held.by_size, "by_kind": held.by_kind,
                   "by_project": held.by_project},
+        "nodes": free,
         "holds": sorted(p.name for p in ctx.projs.values() if p.hold),
         "queue": rows,
         "jobs": [_job(r) for r in jobs.all(h)],
@@ -44,6 +49,18 @@ def snapshot(h=None, now=None, cfg=None):
     if budget is not None:
         out["budget"] = budget
     return out
+
+
+def _capacity(cfg, h, now):
+    """The nodes' room as the dispatcher last read it, less the jobs submitted
+    since; None unless ``[sched] jobs = "auto"`` has a fresh reading."""
+    if cfg.get("jobs") != "auto":
+        return None
+    nodes, t = capacity.load(now, h)
+    if not nodes:
+        return None
+    return capacity.Capacity(nodes, get_backend(cfg, h).placement).settle(
+        jobs.all(h), capacity.record_size(cfg), since=t)
 
 
 def backend_down(h=None):
@@ -136,6 +153,8 @@ def lines(snap):
         of(u["jobs"], lim["jobs"]),
         "  (" + ", ".join("%s %d" % kv for kv in sorted(u["by_size"].items())) + ")"
         if u["by_size"] else ""))
+    if snap.get("nodes"):
+        out.append("free: %s" % "; ".join(snap["nodes"]))
     if lim.get("grant"):
         g = lim["grant"]
         out.append("grant: by %s until %s" % (g.get("by", "?"), g.get("expires", "-")))

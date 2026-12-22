@@ -5,11 +5,13 @@ Polite to the controller: one ``squeue`` for every live job per poll, and
 """
 
 import os
+import re
 import shlex
 import subprocess
 import sys
 
 from ... import schema
+from ..capacity import Node
 from . import DONE, LOST, PENDING, RUNNING, Backend, BackendError, JobState, unknown
 
 TIMEOUT_S = 30                  # a command slower than this counts as the controller down
@@ -22,6 +24,67 @@ QUEUED = {"PENDING": PENDING, "CONFIGURING": PENDING, "REQUEUED": PENDING,
 # Ended by the farm, not the work: retried without counting the attempt (§5.5).
 FARM = {"PREEMPTED": "preempted", "NODE_FAIL": "node failure", "BOOT_FAIL": "node boot failure",
         "DEADLINE": "deadline", "REVOKED": "revoked", "LAUNCH_FAILED": "launch failed"}
+
+
+# Node states (and flags, "MIXED+DRAIN") in which a node starts no new job of ours.
+NODE_OFF = ("DOWN", "DRAIN", "FAIL", "ERROR", "MAINT", "RESERVED", "NOT_RESPONDING", "UNKNOWN",
+            "FUTURE", "INVAL", "REBOOT", "POWERING_DOWN", "BLOCKED")
+
+
+def parse_node(line):
+    """A ``scontrol show node -o`` line as a ``capacity.Node``, or None."""
+    def get(key, default=""):
+        m = re.search(r"(?:^|\s)%s=(\S*)" % key, line)     # the first: Reason= is free text, last
+        return m.group(1) if m and m.group(1) != "(null)" else default
+
+    def num(key, default=0):
+        v = get(key)
+        return int(v) if v.isdigit() else default
+    name = get("NodeName")
+    if not name:
+        return None
+    state = get("State")
+    cpus = num("CPUEfctv", num("CPUTot"))
+    mem = num("RealMemory") - num("MemSpecLimit")
+    off = "*" in state or not state or any(w.startswith(NODE_OFF) for w in state.split("+"))
+    return Node(name=name, cpus=cpus, mem_mb=mem, free_cpus=cpus - num("CPUAlloc"),
+                free_mem_mb=mem - num("AllocMem"), up=not off, state=state,
+                weight=num("Weight", 1), threads=max(1, num("ThreadsPerCore", 1)),
+                features=tuple(x for x in get("ActiveFeatures").split(",") if x),
+                partitions=tuple(x for x in get("Partitions").split(",") if x))
+
+
+def has_features(expr, features):
+    """Does a node with ``features`` meet a ``--constraint``? ``a&b`` and ``a|b``
+    are read; anything else passes, and SLURM decides."""
+    if not re.fullmatch(r"[\w.\-]+([&|,][\w.\-]+)*", expr):
+        return True
+    return any(all(w in features for w in re.split("[&,]", alt)) for alt in expr.split("|"))
+
+
+PLACING = {"-w": "nodelist", "--nodelist": "nodelist", "-x": "exclude", "--exclude": "exclude",
+           "-C": "constraint", "--constraint": "constraint", "-p": "partition",
+           "--partition": "partition", "--prefer": "prefer"}
+
+
+def placing(extra):
+    """The options in ``extra`` that choose nodes: {nodelist, exclude, constraint,
+    partition, prefer: value, exclusive: True}."""
+    out, i, extra = {}, 0, list(extra)
+    while i < len(extra):
+        a = extra[i]
+        key, eq, val = a.partition("=")
+        if a == "--exclusive":
+            out["exclusive"] = True
+        elif a in PLACING and i + 1 < len(extra):
+            out[PLACING[a]] = extra[i + 1]
+            i += 1
+        elif eq and key.startswith("--") and key in PLACING:
+            out[PLACING[key]] = val
+        elif a[:2] in PLACING and not a.startswith("--") and len(a) > 2:
+            out[PLACING[a[:2]]] = a[2:]
+        i += 1
+    return out
 
 
 def hhmmss(s):
@@ -217,4 +280,33 @@ class Slurm(Backend):
 
     def running(self):
         return []
+
+    def nodes(self):
+        p = self._run("scontrol", ["show", "node", "-o"])
+        return [n for n in map(parse_node, p.stdout.splitlines()) if n is not None]
+
+    def placement(self, nodes, size):
+        """As SLURM would: the size's partition, constraint and node options, then
+        ``--prefer`` and the node's Weight. Whole cores, as select/cons_tres gives."""
+        opt = placing(self.common["extra"] + list(size.extra))
+        part = opt.get("partition") or size.partition or self.common["partition"]
+        want = opt.get("constraint") or size.constraint
+        only, never = opt.get("nodelist", ""), opt.get("exclude", "")
+        out = []
+        for n in nodes:
+            if part and not set(part.split(",")) & set(n.partitions):
+                continue
+            if want and not has_features(want, n.features):
+                continue
+            if only and "[" not in only and n.name not in only.split(","):
+                continue
+            if never and "[" not in never and n.name in never.split(","):
+                continue
+            cpus, mem = -(-size.cpus // n.threads) * n.threads, size.mem_mb
+            if opt.get("exclusive"):
+                cpus = max(cpus, n.cpus)
+            out.append((n, cpus, mem))
+        pref = opt.get("prefer")
+        out.sort(key=lambda x: (bool(pref) and not has_features(pref, x[0].features), x[0].weight))
+        return out
 

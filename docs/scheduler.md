@@ -385,6 +385,32 @@ marker (`sched/lost/<wpid>.json`) and launches the packet's next step as
 `counted: false` and leaves `attempts` alone (plan decision 3). A step
 killed while wpkd is not running is counted, as before.
 
+### 5.6 Room on the nodes: `jobs = "auto"`
+
+With `[sched] jobs = "auto"` a step starts only when some node has room for
+its size, so waiting work stays in wpk's queue, in wpk's order, instead of
+pending in the batch system. `max_concurrent` stays as the ceiling: the batch
+system knows about CPUs and memory, not about the Claude plan's limits.
+
+- **Reading.** Each fill with something due runs one `scontrol show node -o`.
+  Free means total less *allocated*, as SLURM counts it, not the host's load.
+- **Per node.** A size must fit on one node that its partition, `constraint`
+  and node options (`-w`, `-x`, `-C`, `-p`, `--exclusive`) allow, in whole
+  cores. An expression wpk cannot read is let through, and SLURM decides.
+  `--prefer` and the node's `Weight` only guess where the job will land.
+- **Our own jobs.** Those still pending, IDEs included, are counted in, as is
+  each step this fill starts.
+- **Reasons.** `no node has room for a c8 job (free: …)`; `no node can run …`
+  (too big for all of them); `every node that can run … is out of service`,
+  which does not hold up other packets. A packet waiting for a node holds
+  back (backfill) only those that would land on a node it could use.
+- **No reading.** If `scontrol` fails, or the backend has no `nodes()`
+  (`local`, `lsf`), `max_concurrent` alone holds.
+- **The queue view** uses the dispatcher's last reading
+  (`sched/capacity.json`, up to 10 minutes old) and never runs `scontrol`.
+
+It does not change where jobs run: SLURM still places them.
+
 ## 6. Controls
 
 ### 6.1 Pool modes
@@ -428,7 +454,7 @@ that fails is the reason shown for the packet (§6.3).
 | Retry wait | Its last step job ended before `wpk step` could run the step (exit 4, 126 or 127: a usage error, wpk missing on the node) | Waits 30 s, then 60 s; the third such end in a row makes it `FAILED` with the job's last line (a `stuck` event); resume once it is fixed |
 | Project caps (§4.5) | `project.toml` | Moves to `HELD`/`limit` |
 | Budget gate for its class (§4.3) | `[sched.budget]` | Waits; shown with when it will clear |
-| No room for its size (or the spare-room or backfill rule) | `[sched] cores`/`mem`/`jobs`, project `max_cores` | Waits |
+| No room for its size (or the spare-room or backfill rule) | `[sched] cores`/`mem`/`jobs`, project `max_cores`; the nodes, with `jobs = "auto"` (§5.6) | Waits |
 
 **Pause a packet** is the existing `wpk pause` (`PAUSED`, taking the
 lease), and becomes `HELD`/`taken` when L1 lands. While a step runs it is
@@ -703,7 +729,7 @@ and class changes for project members; that is part of open question 1.
 backend     = "slurm"        # local | slurm | lsf
 cores       = 32             # pool limits; every task's size counts, pending included
 mem         = "128G"
-jobs        = 24
+jobs        = 24             # or "auto": the nodes' free room, under max_concurrent (§5.6)
 default_size = "look"
 spare_size  = "look"         # background leaves room for one of these
 backfill_for = "10m"
