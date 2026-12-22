@@ -247,6 +247,11 @@ def over(entry, tree=None, h=None):
     if n >= lim["max_checkins"]:
         return "it has checked in %d times since you last acted on it ([dispatch] " \
             "max_checkins)" % n
+    from . import decisions, funding
+    top = decisions.head(entry, h)
+    f = funding.state(top, h=h) if top else None
+    if f is not None:                   # an envelope takes the place of checkin_budget_usd
+        return f.refusal(f.top)
     cap = float(lim["checkin_budget_usd"])
     if cap > 0:
         spent = sum(r.cost or 0 for r in budget.ledger(tree.family(entry))

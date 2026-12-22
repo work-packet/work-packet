@@ -943,6 +943,9 @@ def _wider_notes(proj):
         out.append(("Your notes", registry.notes(None)))
         if board:
             out.append(("Board notes (%s)" % board, registry.notes(board)))
+        if e:
+            from . import funding
+            out += funding.brief(e)
         d = load_toml(os.path.join(proj, "project.toml")).get("deliver") or {}
     except Exception:                   # noqa: BLE001  notes never stop a step
         return out

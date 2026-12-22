@@ -263,7 +263,7 @@ def build(*, status, last_summary, instruction, step, attempt, max_attempts,
           now, tz, children=(), agent_md=None, state_dir=None, handoffs=(),
           last_attempt="", notes=(), sizes=(), more_sizes=(), requests="", wider_notes=()):
     """The prompt text. ``now`` is aware UTC; ``tz`` a tzinfo for local display.
-    ``wider_notes``: ``(title, text)`` sections above the project's notes (board
+    ``wider_notes``: ``(title, text[, cap])`` sections above the project's notes (board
     notes, your notes, delivery: docs/agent-dispatch.md §4.2)."""
     wake_line = ""
     if status.get("state") == "SLEEPING" and status.get("wake_at"):
@@ -272,7 +272,8 @@ def build(*, status, last_summary, instruction, step, attempt, max_attempts,
         wake_line = "- Woken by a timer (`%s`) due %s%s\n" % (
             status.get("resume_expr"), status["wake_at"],
             ", %s late" % _ago(late) if late >= 60 else "")
-    agent = "".join("## %s\n\n%s\n\n" % (t, capped(x)) for t, x in wider_notes if x.strip())
+    agent = "".join("## %s\n\n%s\n\n" % (n[0], capped(n[1], *n[2:])) for n in wider_notes
+                    if n[1].strip())
     if agent_md:
         agent += "## Project notes (agent.md)\n\n%s\n\n" % agent_md.strip()
     with open(TEMPLATE, encoding="utf-8") as fp:

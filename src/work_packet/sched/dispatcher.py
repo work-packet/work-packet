@@ -387,6 +387,12 @@ class Dispatcher:
         if ctx.cfg["budget"].get("measure") or budget.caps_set(ctx.projs):
             ctx.ledger = budget.ledger([p.entry for p in ctx.projs.values()])
         ctx.budget = budget.gate_for(ctx, recs, self.h, recs=ctx.ledger)
+        from .. import funding
+        ctx.funds = funding.of_projects(ctx.projs, self.h)
+        for r in recs:
+            f = ctx.funds.get(r.project)
+            if r.kind == "step" and isinstance(f, funding.Fund):
+                f.reserve(r.project)
 
     def _pauses(self, items):
         """A pause asked for while a step ran (docs/pause-v1.md) is done here,
@@ -462,6 +468,13 @@ class Dispatcher:
         if ctx.budget is not None:
             from .budget import write_spend
             write_spend(self.h, ctx.budget)
+        if ctx.funds and only is None:
+            from .. import funding
+            try:
+                funding.tell(ctx.funds, {k[0] for k, r in reasons.items() if r.code == "fund"},
+                             ctx.projs, self.h)
+            except Exception:           # noqa: BLE001 - the steps still start or wait
+                log.exception("telling a project about its budget")
         self.last_plan = (items, reasons, ctx)
         out = list(out_ide)
         for it in start:

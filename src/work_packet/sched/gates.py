@@ -68,6 +68,7 @@ class Ctx:
     spare: object = None             # config.Size kept free by background work
     blocker: object = None           # the first item that waits for room
     budget: object = None            # budget.Budget, when [sched.budget] is set
+    funds: dict = field(default_factory=dict)          # funding.of_projects(): name -> Fund
     ledger: object = None            # budget.ledger(): every step's spend
     reserve: object = None           # config.Size: IDE room agents never use ([sched.ide] reserve)
     ide_waiting: list = field(default_factory=list)   # IDE requests with no room yet
@@ -152,6 +153,15 @@ def budget(it, ctx):
     if ctx.budget is None:
         return None
     return ctx.budget.gate(it, ctx)
+
+
+def fund(it, ctx):
+    """The managed project's envelope (funding.py)."""
+    f = ctx.funds.get(it.project)
+    if f is None:
+        return None
+    why = f if isinstance(f, str) else f.refusal(it.project)
+    return Reason("fund", why) if why else None
 
 
 def too_big(it, ctx):
@@ -244,7 +254,7 @@ def backfill(it, ctx):
 
 
 GATES = (mode, project_hold, presence, project_broken, job_pending, retry, project_cores,
-         budget, too_big, ide_first, fits, spare_room, backfill)
+         budget, fund, too_big, ide_first, fits, spare_room, backfill)
 
 
 def first(it, ctx):
@@ -284,6 +294,9 @@ def plan(items, ctx, order, limit=None):
             ctx.capacity.take(pick.size)
         if ctx.budget is not None:
             ctx.budget.reserve(pick)
+        f = ctx.funds.get(pick.project)
+        if f is not None and not isinstance(f, str):
+            f.reserve(pick.project)
         remaining.remove(pick)
         reasons.pop(pick.key, None)
     if limit is not None and len(start) >= limit:

@@ -2035,6 +2035,30 @@ def cmd_note(args) -> int:
     return out.code
 
 
+def cmd_fund(args) -> int:
+    """``wpk fund <packet> [USD]`` (docs/managed-trees.md §6)."""
+    from . import decisions, funding
+    e = _entry_of(args.target)
+    if e is None:
+        return _err("no packet %s" % args.target)
+    top = decisions.head(e)
+    if top is None:
+        return _err("%s is not in a managed project (`wpk set <its top packet> managed=true`)"
+                    % e["name"])
+    try:
+        if args.usd is not None:
+            if _owners_only("add money"):
+                return 2
+            f = funding.add(top, args.usd, args.gate, args.spent, args.report_at)
+        else:
+            f = funding.state(top)
+    except ValueError as ex:
+        return _err(str(ex))
+    print("%s: %s" % (top["name"], f.text() + "; it reports at $%.2f" % f.report_at if f else
+                      "no budget set: nothing stops its spending"))
+    return 0
+
+
 def cmd_decisions(args) -> int:
     """``wpk decisions <packet>`` (docs/project-learning.md §3)."""
     from . import decisions, trail
@@ -3538,6 +3562,19 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("parent", nargs="?", help="its new parent")
     g.add_argument("--none", action="store_true", help="it has no parent")
     p.set_defaults(func=cmd_parent)
+
+    p = sub.add_parser("fund", help="add money to a managed project, or show what is left",
+                       description="docs/managed-trees.md §6. One budget for the top packet and "
+                       "everything under it. When it runs out, running steps finish and the rest "
+                       "wait until you add to it. Your own sessions are not counted.")
+    p.add_argument("target", help="WPID (or unique prefix), project name or directory")
+    p.add_argument("usd", nargs="?", type=float, help="dollars to add; without it, show the state")
+    p.add_argument("--gate", help="what this money is for, a short name")
+    p.add_argument("--spent", type=float, default=0.0,
+                   help="first gate only: dollars of it already spent")
+    p.add_argument("--report-at", type=float,
+                   help="dollars of this gate at which the top packet reports (default 2/3)")
+    p.set_defaults(func=cmd_fund)
 
     p = sub.add_parser("decisions", help="what you decided in a managed project, and how well "
                        "it can be predicted",

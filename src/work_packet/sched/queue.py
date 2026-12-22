@@ -19,6 +19,7 @@ class Project:
     weight: float = 1.0
     max_cores: int = 0
     hold: bool = False
+    managed: object = False          # heads a managed tree (decisions.py)
     problem: Optional[str] = None    # project.toml unreadable
     limits: dict = field(default_factory=dict)   # config.PROJECT_KEYS: caps, step budget
 
@@ -53,6 +54,7 @@ def projects(entries, cfg):
         try:
             d = load_project(e["path"])
             p.limits.update({k: d[k] for k in dflt if k in d})
+            p.managed = d.get("managed") or False
             p.weight = float(d.get("weight", 1.0))
             p.max_cores = int(d.get("max_cores", 0))
             p.sizes = allowed_sizes(cfg, d.get("sizes"))

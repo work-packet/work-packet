@@ -1,5 +1,7 @@
 """Questions a step asks with ``ask:`` and the answers that come back (docs/interaction.md §2-3)."""
 
+import json
+
 from . import schema
 
 YES = ("yes", "y", "true", "ok", "approve", "approved", "grant", "granted")
@@ -8,7 +10,8 @@ QUESTION_FIELDS = ("id", "q", "context", "premise", "recommend", "why", "choices
 PLAN_FIELDS = ("item", "to", "repo")
 TEXT_FIELDS = ("context", "premise", "why")        # optional prose that explains a question
 WEIGHTS = ("decide", "confirm")
-SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens", "sizes")
+SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens", "sizes", "fund_usd")
+FUND = "fund_usd"               # not a setting: money for the project's gate (funding.py)
 
 
 def validate(ask):
@@ -56,6 +59,8 @@ def validate(ask):
             out.append(P(w + ".request", "must name a brief, state/requests/<id>.md"))
         if "sets" in q:
             out += _validate_sets(q["sets"], q.get("choices"), w + ".sets")
+            if q.get("weight") == "confirm" and FUND in json.dumps(q["sets"], default=str):
+                out.append(P(w + ".weight", "money is a decision, not something to confirm"))
         if "plan" in q:
             out += _validate_plan(q["plan"], w + ".plan")
             if q.get("choices"):
@@ -127,7 +132,10 @@ def _validate_sets(sets, choices, w):
                              % ", ".join(SETS_KEYS)))
         out += [P("%s.%s" % (at, p.field), p.msg)
                 for p in schema._validate_limits({k: v for k, v in vals.items()
-                                                  if k in SETS_KEYS and k != "sizes"})]
+                                                  if k in SETS_KEYS and k not in ("sizes", FUND)})]
+        v = vals.get(FUND)
+        if FUND in vals and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
+            out.append(P("%s.%s" % (at, FUND), "must be dollars, more than 0"))
         if "sizes" in vals:
             out += [P("%s.%s" % (at, p.field), p.msg)
                     for p in schema._validate_project_sched({"sizes": vals["sizes"]})]
@@ -246,6 +254,14 @@ def describe_plan(q):
     return "yes lets it start without asking again: %s" % "; ".join("%s in %s%s" % (
         x["item"], x["to"], " (from %s)" % ", ".join(x["repo"]) if x["repo"] else "")
         for x in q["plan"])
+
+
+def gate(qs, answers):
+    """The gate a yes with ``fund_usd`` pays for: the question's id."""
+    for q in qs:
+        if q["id"] in answers and FUND in sets([q], answers):
+            return q["id"]
+    return None
 
 
 def approved(records):

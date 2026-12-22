@@ -40,6 +40,12 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, fo
                                 "or take the recommendations")
     done = []
     tools, vals = questions.grants(qs, got), questions.sets(qs, got)
+    usd, top = vals.pop(questions.FUND, None), None
+    if usd:
+        top = decisions.of_packet(pkt)
+        if top is None:
+            return executor.Outcome(executor.USAGE, "the answer adds money, but %s is not in a "
+                                    "managed project" % pkt.wpid[:8])
     proj = project_of(pkt.path) if tools or vals else None
     if vals:
         if not proj:
@@ -78,6 +84,13 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, fo
                          via=via, preset=preset)
     if out.code != executor.OK:
         return out
+    if usd:
+        from . import funding
+        try:
+            done.append(funding.add(top, usd, gate=questions.gate(qs, got), how="answer").text())
+        except (OSError, ValueError, KeyError) as ex:
+            done.append("the $%g was NOT added (%s): use `wpk fund %s %g`" % (
+                usd, ex, top["name"], usd))
     decisions.after_answer(pkt)
     n = len(got)
     msg = "answered %d of %d question%s" % (n, len(qs), "" if len(qs) == 1 else "s")

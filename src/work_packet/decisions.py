@@ -192,15 +192,25 @@ def keep(entry, h=None):
     return sync(top, h) if top else 0
 
 
+def entry_of(pkt, h=None):
+    from .project import project_of
+    proj = project_of(pkt.path)
+    return next((x for x in registry.entries(h) if proj and os.path.realpath(x["path"])
+                 == os.path.realpath(proj)), None)
+
+
+def of_packet(pkt, h=None):
+    """The entry heading the managed tree ``pkt`` is in, or None."""
+    e = entry_of(pkt, h)
+    return head(e, h) if e else None
+
+
 def after_answer(pkt, h=None):
     """Record an answer just given in a managed tree. Never raises: the journal has it,
     and the next ``sync`` picks it up."""
     import logging
-    from .project import project_of
     try:
-        proj = project_of(pkt.path)
-        e = next((x for x in registry.entries(h) if proj and os.path.realpath(x["path"])
-                  == os.path.realpath(proj)), None)
+        e = entry_of(pkt, h)
         return keep(e, h) if e else 0
     except Exception:                   # noqa: BLE001
         logging.getLogger("wpk.decisions").exception("recording an answer of %s", pkt.wpid)

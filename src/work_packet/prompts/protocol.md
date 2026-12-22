@@ -140,7 +140,8 @@ executor; if you change one, this step is thrown away.
   with `sets` so the owner's answer changes it: `{key: value}` applies on
   a yes; `{choice: {key: value}}` when that choice is picked. Keys:
   `step_budget_usd`, `step_timeout`, `step_context_tokens`, and `sizes`, the
-  list of job sizes its steps may ask for. Asking in words alone changes
+  list of job sizes its steps may ask for. In a managed project,
+  `fund_usd` adds that many dollars to its budget. Asking in words alone changes
   nothing.
 
   To start sub-tasks, add `spawn`, a list of children. Each child is a new
