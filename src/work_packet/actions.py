@@ -7,19 +7,22 @@ Each returns an ``executor.Outcome``.
 import json
 import os
 
-from . import clock, executor, fsutil, lease, notes, questions
+from . import clock, decisions, executor, fsutil, lease, notes, questions
 from .project import ProjectError, allow, project_of, set_values
 
 DRAFTS = os.path.join(".setup", "next")    # <project>/.setup/next/<wpid>.{md,json}
 
 
-def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, force=False):
+def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, force=False,
+           via=None, preset=None):
     """Answer a ``NEEDS_INPUT`` packet: grant what yes-answers grant, apply the
     settings the answers pick (``sets``), then hand it off.
 
     ``answers`` maps question ids to text. With ``take_recommendations``,
     every unanswered question gets its ``recommend``. ``force``: a request a yes
-    sends goes to its project even with uncommitted changes there.
+    sends goes to its project even with uncommitted changes there. ``via``: where it was
+    answered (board, console, cli); ``preset``: the ids the form had
+    filled in with the recommendation, where agreeing may mean nothing.
     """
     by = by or executor._who()
     qs = questions.of_packet(pkt)
@@ -70,9 +73,12 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, fo
         except requests.RequestError as ex:
             return executor.Outcome(executor.USAGE, "request %s: %s" % (rid, ex))
         done.append("sent request %s to %s" % (rid, requests._where(e)))
-    out = executor.admin(pkt, "handoff", note=note, answers=got, by=by)
+    out = executor.admin(pkt, "handoff", note=note, answers=got, by=by,
+                         taken=sorted(set(got) - set(questions.fill(qs, answers))),
+                         via=via, preset=preset)
     if out.code != executor.OK:
         return out
+    decisions.after_answer(pkt)
     n = len(got)
     msg = "answered %d of %d question%s" % (n, len(qs), "" if len(qs) == 1 else "s")
     return executor.Outcome(executor.OK, "; ".join([msg] + done) + "; " + out.msg)

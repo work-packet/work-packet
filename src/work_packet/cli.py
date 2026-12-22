@@ -2035,6 +2035,32 @@ def cmd_note(args) -> int:
     return out.code
 
 
+def cmd_decisions(args) -> int:
+    """``wpk decisions <packet>`` (docs/project-learning.md §3)."""
+    from . import decisions, trail
+    e = _entry_of(args.target)
+    if e is None:
+        return _err("no packet %s" % args.target)
+    top = decisions.head(e)
+    if top is None and not args.dir:
+        return _err("%s is not in a managed tree: `wpk set <its top packet> managed=true`, or "
+                    "--dir to write somewhere else" % e["name"])
+    top = top or e
+    where = os.path.abspath(args.dir) if args.dir else decisions.folder(top)
+    n = decisions.sync(top, where=where)
+    print("%s: %d new; %s" % (top["name"], n, os.path.join(where, decisions.FILE)))
+    code = 0
+    if args.predict:
+        made, bad, cost = decisions.predict(where, model=args.model)
+        print("predicted %d ($%.2f)" % (made, cost))
+        for b in bad:
+            print("  failed: " + b, file=sys.stderr)
+            code = 1
+    print(decisions.report(where))
+    print(trail.report(where, top["name"]))
+    return code
+
+
 def _text_arg(args):
     """-m TEXT, or --note-file F (- for stdin); None if neither."""
     if getattr(args, "note_file", None) == "-":
@@ -2135,7 +2161,7 @@ def cmd_answer(args) -> int:
         return _err(str(ex))
     return _outcome(actions.answer(pkt, answers, note=note,
                                    take_recommendations=args.take_recommendations,
-                                   force=args.force))
+                                   force=args.force, via="cli", preset=()))
 
 
 def cmd_next(args) -> int:
@@ -3512,6 +3538,19 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("parent", nargs="?", help="its new parent")
     g.add_argument("--none", action="store_true", help="it has no parent")
     p.set_defaults(func=cmd_parent)
+
+    p = sub.add_parser("decisions", help="what you decided in a managed project, and how well "
+                       "it can be predicted",
+                       description="docs/project-learning.md §3. Brings docs/dev/decisions.md of "
+                       "the managed packet up to date from the journals and prints a count per "
+                       "kind of question.")
+    p.add_argument("target", help="WPID (or unique prefix), project name or directory")
+    p.add_argument("--dir", help="write there instead of the packet's docs/dev; it need not "
+                   "be managed")
+    p.add_argument("--predict", action="store_true",
+                   help="have a model predict each answer from the ones before it (costs money)")
+    p.add_argument("--model", help="the model for --predict")
+    p.set_defaults(func=cmd_decisions)
 
     p = sub.add_parser("handoff", help="hand a packet back to the runner, with a note",
                        description="Answer a packet's question (NEEDS_INPUT), or hand back a "

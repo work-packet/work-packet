@@ -1323,13 +1323,14 @@ def _archive_report(pkt, batch):
 
 def admin(pkt, op, note=None, answers=None, by=None, instruction=None,
           archive_outline=None, carry_session=False, force=False, reason=None,
-          stopped=False, defer=False):
+          stopped=False, defer=False, taken=(), via=None, preset=None):
     """``pause``: RUNNABLE or SLEEPING to PAUSED. ``wake``: SLEEPING to RUNNABLE
     (a note that should not wait, docs/interaction.md §6a). ``resume``: NEEDS_INPUT, PAUSED or
     FAILED to RUNNABLE. ``handoff``: the same as ``resume``, with an optional note
     for the next step (long-running.md §1); it records a ``handoff`` line, which
     the step prompt shows, instead of an ``admin`` line. ``answers`` maps question
-    ids to text (docs/interaction.md §3).
+    ids to text (docs/interaction.md §3); ``taken``: the ids answered by taking all
+    the recommendations at once. ``via``, ``preset``: ``actions.answer``.
 
     ``continue``: the next batch of work (docs/dash-tasks.md §6). From
     ``COMPLETED`` too; ``instruction`` replaces the memento, the outline is
@@ -1433,6 +1434,12 @@ def admin(pkt, op, note=None, answers=None, by=None, instruction=None,
                 rec["questions"] = qs
             if answers:
                 rec["answers"] = dict(answers)
+            if taken:
+                rec["taken"] = list(taken)
+            if via:
+                rec["via"] = via
+            if preset is not None:
+                rec["preset"] = list(preset)
             if note and note.strip():
                 rec["note"] = note.strip()
         else:

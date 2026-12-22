@@ -292,7 +292,7 @@ def sync(h=None):
         fsutil.atomic_write(os.path.join(_dir(h), "since"),
                             schema.format_timestamp(clock.now()) + "\n")
         return []
-    out = []
+    out, stopped = [], []
     reqs = None
     for name, p in sorted(tree.up.items()):
         e = tree.by_name[name]
@@ -303,6 +303,7 @@ def sync(h=None):
             rec = _load(e["root"], h) or {}
             if rec.get("updated") == meta.get("updated") and not rec.get("writing"):
                 continue
+            stopped.append(e)
             if reqs is None:
                 from . import requests
                 reqs = requests.entries(h)
@@ -310,6 +311,7 @@ def sync(h=None):
                 out.append((name, "reported to %s" % p["name"]))
         except Exception:               # noqa: BLE001 - one packet must not stop the rest
             log.exception("check-in: reporting %s", name)
+    _keep(stopped, h)
     for e in tree.entries:
         try:
             msg = _wake(tree, e, began, h)
@@ -319,6 +321,24 @@ def sync(h=None):
         if msg:
             out.append((e["name"], msg))
     return out
+
+
+def _keep(stopped, h):
+    """Bring the records of the managed trees they are in up to date (``trail.py``)."""
+    from . import decisions
+    tops = {}
+    for e in stopped:
+        try:
+            top = decisions.head(e, h)
+            if top:
+                tops[top["name"]] = top
+        except Exception:               # noqa: BLE001
+            log.exception("check-in: the managed tree of %s", e["name"])
+    for name, top in tops.items():
+        try:
+            decisions.sync(top, h)
+        except Exception:               # noqa: BLE001 - the next sync has it
+            log.exception("check-in: keeping the records of %s", name)
 
 
 def _report(tree, e, p, meta, rec, reqs, h):

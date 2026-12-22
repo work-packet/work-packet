@@ -312,7 +312,7 @@ def adopt(path, h=None):
 # --- wpk allow / deny / set (long-running.md §6) ---------------------------------
 
 SETTABLE = ("model", "harness", "profile", "tz") + LIMITS + schema.PROJECT_SCHED_KEYS + (
-    "checkin",)
+    "checkin", "managed")
 PERMISSION_KEYS = ("permission_mode", "dispatch")   # dispatch: docs/agent-dispatch.md §5.5
 
 

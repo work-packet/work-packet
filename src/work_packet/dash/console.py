@@ -348,7 +348,8 @@ def c_answer(args, scope, ctx):
         raise Usage("/answer id=text …, or -r to take the recommendations")
     e, wpid = resolve(t, scope, ctx)
     _writable(e)
-    out = actions.answer(_need_packet(e, wpid, "answer"), answers, note, take, ctx.by)
+    out = actions.answer(_need_packet(e, wpid, "answer"), answers, note, take, ctx.by,
+                         via="console", preset=())
     if out.code == 0:
         ctx.poke()
     return _out(out, "answer", _href(e, wpid))

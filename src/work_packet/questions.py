@@ -4,7 +4,7 @@ from . import schema
 
 YES = ("yes", "y", "true", "ok", "approve", "approved", "grant", "granted")
 QUESTION_FIELDS = ("id", "q", "context", "premise", "recommend", "why", "choices", "tradeoffs",
-                   "weight", "grants", "request", "sets", "plan")
+                   "weight", "grants", "request", "sets", "plan", "kind")
 PLAN_FIELDS = ("item", "to", "repo")
 TEXT_FIELDS = ("context", "premise", "why")        # optional prose that explains a question
 WEIGHTS = ("decide", "confirm")
@@ -43,6 +43,8 @@ def validate(ask):
                 out.append(P("%s.%s" % (w, k), "must be a non-empty string"))
         if "weight" in q and q["weight"] not in WEIGHTS:
             out.append(P(w + ".weight", "must be one of: %s" % ", ".join(WEIGHTS)))
+        if "kind" in q and not schema.is_name(q["kind"]):
+            out.append(P(w + ".kind", "one word: what the question is about, e.g. interface"))
         if "tradeoffs" in q:
             out += _validate_tradeoffs(q["tradeoffs"], q.get("choices"), w + ".tradeoffs")
         for k in ("choices", "grants"):
@@ -140,14 +142,14 @@ def _text(v):
 
 def normalise(ask):
     """``ask:`` as a list of ``{id, q, context, premise, recommend, why, choices, tradeoffs,
-    weight, grants, request, sets, plan}``; [] for None. ``sets`` becomes ``{answer: {key:
+    weight, grants, request, sets, plan, kind}``; [] for None. ``sets`` becomes ``{answer: {key:
     value}}``, with ``"yes"`` for a plain mapping."""
     if ask is None:
         return []
     if isinstance(ask, str):
         return [{"id": "q1", "q": " ".join(ask.split()), "context": None, "premise": None,
                  "recommend": None, "why": None, "choices": [], "tradeoffs": {},
-                 "weight": "decide", "grants": [], "request": None, "sets": {}, "plan": []}]
+                 "weight": "decide", "grants": [], "request": None, "sets": {}, "plan": [], "kind": None}]
     return [{"id": q["id"], "q": q["q"].strip(),
              **{k: (q.get(k) or "").strip() or None for k in TEXT_FIELDS},
              "recommend": _text(q.get("recommend")),
@@ -157,7 +159,8 @@ def normalise(ask):
              "request": q.get("request"), "sets": _sets(q.get("sets"), q.get("choices")),
              "plan": [{"item": str(x["item"]).strip(), "to": x["to"],
                        "repo": [r.strip() for r in x.get("repo") or ()]}
-                      for x in q.get("plan") or ()]}
+                      for x in q.get("plan") or ()],
+             "kind": q.get("kind")}
             for q in ask]
 
 

@@ -54,6 +54,7 @@ Once answered: start item 0a in state/outline.md. ...
 | `choices` | list of strings | no | the answers a front end offers as buttons; free text is still allowed (the board's "Other" box) |
 | `tradeoffs` | mapping | no | `{answer: what it costs or rules out}`, keyed by `choices`, or by `yes` / `no` for a question without them |
 | `weight` | `decide` (default) or `confirm` | no | `confirm`: the agent expects a yes. The board folds confirms together, filled in with their recommendations, after the decisions |
+| `kind` | one word | no | what it is about (`interface`, `test`, `release`, ...), so answers can be compared over time |
 | `grants` | list of tool strings | no | answering yes (`yes`, `y`, `true`, `ok`, `approve`, `grant`) runs `wpk allow` for these tools before the hand-off |
 | `request` | name | no | answering yes sends the request `state/requests/<name>.md` before the hand-off (docs/delegation.md §3); the brief must exist when the step commits |
 | `sets` | mapping | no | project settings the answer applies before the hand-off, with `wpk set` and a `config` record. `{key: value}` applies on a yes; `{choice: {key: value}}`, where every key is one of `choices`, applies when that choice is the answer (case ignored). Keys: `step_budget_usd`, `step_timeout`, `step_context_tokens`. An answer that would set `step_budget_usd` over `max_step_budget_usd` (`config.toml`, default 10.00) is refused, and nothing is applied |

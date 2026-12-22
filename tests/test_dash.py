@@ -789,3 +789,19 @@ def test_wall_wake_text():
         "wakes Fri 18 Dec 12:00 (in 2d)"
     assert wall.wake_text(now - timedelta(minutes=3), now.timestamp(), utc) == \
         "wakes 11:57 (due)"
+
+
+def test_a_managed_projects_decisions_start_blank(acting):
+    e, root, client = acting
+    row = '<input type="hidden" name="p.%s" value="1">'
+    pick = 'value="per item" checked'
+    t = client.get("/p/q/" + root.wpid).text
+    assert pick in t and row % "cadence" in t and row % "bash" in t
+    from work_packet import cli
+    assert cli.main(["set", e["name"], "managed=true"]) == 0
+    t = client.get("/p/q/" + root.wpid).text
+    assert pick not in t and row % "cadence" not in t and row % "bash" in t
+    client.post("/p/q/%s/act" % root.wpid, data={"action": "answer", "a.bash": "yes",
+                                                 "p.bash": "1", "a.cadence": "per item"})
+    h = _journal(root, "handoff")[-1]
+    assert h["via"] == "board" and h["preset"] == ["bash"]

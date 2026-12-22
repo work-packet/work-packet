@@ -19,7 +19,7 @@ import os
 import subprocess
 import time
 
-from . import layout, registry
+from . import decisions, layout, registry
 
 BUSY, UNSAVED, NOTE = "busy", "unsaved", "note"
 SEVERITIES = (BUSY, UNSAVED, NOTE)
@@ -651,6 +651,7 @@ def close(entry, by=None, stop=False, drop=False, delete=False, force=False, fp=
                           **({"note": note} if note else {})})
     try:
         _harvest(entry, h)
+        decisions.keep(entry, h)
     except Exception as ex:             # noqa: BLE001: nothing is moved or deleted then
         raise CloseError("could not keep its history: %s" % ex) from None
     bundles = _bundle(res, cid, h) if delete else []

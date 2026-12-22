@@ -1379,13 +1379,16 @@ def validate_project(d):
              "step_timeout", "max_attempts", "step_budget_usd", "step_context_tokens",
              "carry_session", "carry_ttl", "carry_factor", "permissions", "setup",
              "budget_usd_per_day", "budget_quota_per_week", "max_steps_per_hour",
-             "origin", "pr", "docs", "deliver", "delivered", "checkin") + PROJECT_SCHED_KEYS
+             "origin", "pr", "docs", "deliver", "delivered", "checkin", "managed") + PROJECT_SCHED_KEYS
     out = _unknown(d, known) + _validate_setup(d.get("setup")) + _validate_project_sched(d)
     if "origin" in d and not (isinstance(d["origin"], dict) and all(
             isinstance(v, (str, int)) for v in d["origin"].values())):
         out.append(_err("origin", "must be a table of strings and numbers (docs/starters-v1.md)"))
     if d.get("checkin", "step") not in CHECKINS:
         out.append(_err("checkin", "step or note (docs/sub-packets.md §3)"))
+    m = d.get("managed", False)
+    if not isinstance(m, bool) and not (isinstance(m, str) and m.startswith("/")):
+        out.append(_err("managed", "true, false or a folder's full path (docs/project-learning.md)"))
     if "pr" in d and not (isinstance(d["pr"], dict) and all(
             isinstance(v, (str, int)) for v in d["pr"].values())):
         out.append(_err("pr", "must be a table of strings and numbers (docs/starters-v1.md)"))

@@ -27,7 +27,7 @@ from starlette.middleware import Middleware
 from starlette.routing import Route, WebSocketRoute
 from starlette.websockets import WebSocketDisconnect, WebSocketState
 
-from .. import __about__, archived, clock, ide_sessions, layout, livecard, registry, views
+from .. import __about__, archived, clock, decisions, ide_sessions, layout, livecard, registry, views
 from . import data, dfmrun, markup, newjobs, panels, plan, tokens, vendored, wall
 from . import sched as dsched
 from ..sched.classes import CLASSES
@@ -221,6 +221,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                        asset_v="%s-%d" % (__about__.__version__, stamp),
                        columns=data.COLUMNS, column_colour=data.COLUMN_COLOUR, ask_text=ask_text,
                        ask_links=_ask_links,
+                       decides_blank=lambda e: decisions.head(e) is not None,
                        packet_layout=layout.is_packet_layout, packet_folder=layout.packet_folder)
 
     jobs = newjobs.CreateJobs(home)       # New task's Create, in the background
@@ -1348,7 +1349,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             answers.update({k[2:]: v[0] for k, v in f.items()      # "Other" beats a choice
                             if k.startswith("o.") and v[0].strip()})
             out = await run_in_threadpool(actions.answer, pkt, answers, note,
-                                          op == "recommend", by, one("force") == "1")
+                                          op == "recommend", by, one("force") == "1",
+                                          "board", sorted(k[2:] for k in f if k.startswith("p.")))
         elif op == "note":
             out = await run_in_threadpool(actions.note, pkt, note, by, one("wake") == "1")
         elif op == "checkpoint":        # where it stands (docs/session-checkpoint.md §3)

@@ -100,6 +100,9 @@ executor; if you change one, this step is thrown away.
     choice, a default). The board folds those together so the owner can
     accept them all at once. Ask few real decisions, not many small
     ones.
+  - `kind`: one word for what it is about, so the owner's answers can be
+    compared over time: `scope`, `interface`, `behaviour`, `naming`,
+    `dependency`, `test`, `tool`, `order`, `release` or `access`.
   - Never ask a question again unchanged. If an answer didn't settle it,
     say what is still open and why.
 
@@ -120,6 +123,7 @@ executor; if you change one, this step is thrown away.
         by hand: one macro per timed protocol; easy to forget, and then the link is untimed
       recommend: generated
       why: users never see the macro, and hand-written protocols can still add it
+      kind: interface
     - id: bash
       q: Allow Bash for builds and tests?
       recommend: "yes"

@@ -39,6 +39,7 @@ setInterval(function(){var d=document.getElementById("brief-writing");if(!d)retu
   {% if r.questions and r.wpid %}<form class="act" method="post" action="/p/{{ r.project|urlencode }}/{{ r.wpid }}/act" style="margin:4px 0 0 12px">
     <input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="back" value="/brief">
     {% for q in r.questions %}<label style="display:block;margin:2px 0" title="{{ q.q }}"><code>{{ q.id }}</code>
+      {% if q.recommend and (not q.choices or q.recommend in q.choices) %}<input type="hidden" name="p.{{ q.id }}" value="1">{% endif %}
       {% if q.choices %}<select name="a.{{ q.id }}"><option value="">(no answer)</option>{% for c in q.choices %}<option{% if c == q.recommend %} selected{% endif %}>{{ c }}</option>{% endfor %}</select>
       {% else %}<input type="text" name="a.{{ q.id }}" value="{{ q.recommend }}" placeholder="your answer" style="font:inherit;min-width:24em">{% endif %}</label>{% endfor %}
     <button class="mini" name="action" value="answer">Answer and hand off</button>{% if r.questions|selectattr("recommend")|list %} <button class="mini" name="action" value="recommend" title="Every unanswered question gets its recommendation">Take the recommendations</button>{% endif %}

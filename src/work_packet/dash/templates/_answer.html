@@ -7,7 +7,8 @@
   <h2 style="margin-top:0">{{ who ~ " asks" if who else "It asks" }}{{ " " ~ qs|length ~ " questions" if qs|length > 1 }}</h2>
   {% set decide = qs|rejectattr("weight", "equalto", "confirm")|list %}
   {% set confirm = qs|selectattr("weight", "equalto", "confirm")|list %}
-  {% for q in decide %}{{ question(e, wpid, q, qs|length > 1) }}{% endfor %}
+  {% set blank = decides_blank(e) %}
+  {% for q in decide %}{{ question(e, wpid, q, qs|length > 1, false, blank) }}{% endfor %}
   {% if confirm %}
   <details class="confirms"{{ " open" if not decide }}>
     <summary>{{ confirm|length }} to confirm{{ ", filled in with its recommendations" if confirm|length > 1 else ", filled in with its recommendation" }}: {% for q in confirm %}<code>{{ q.id }}</code>{{ ", " if not loop.last }}{% endfor %}</summary>
@@ -41,15 +42,17 @@
 {%- endmacro %}
 
 {# One question: what is asked, the situation, what it rests on, each choice's cost.
-   ``fill``: a confirm, so a typed answer starts as the recommendation. #}
-{% macro question(e, wpid, q, show_id, fill=false) -%}
+   ``fill``: a confirm, so a typed answer starts as the recommendation. ``blank``: nothing is
+   picked beforehand (a managed project: docs/project-learning.md). ``p.<id>`` says it was. #}
+{% macro question(e, wpid, q, show_id, fill=false, blank=false) -%}
 <div class="q">
+  {% if q.recommend and ((q.choices and not blank and q.recommend in q.choices) or (fill and not q.choices)) %}<input type="hidden" name="p.{{ q.id }}" value="1">{% endif %}
   <div class="text">{% if show_id %}<code>{{ q.id }}</code> {% endif %}{{ ask_links(e, wpid, q.q) }}</div>
   {% if q.context %}<div class="ctx">{{ ask_links(e, wpid, q.context) }}</div>{% endif %}
   {% if q.premise %}<div class="premise"><strong>Rests on:</strong> {{ ask_links(e, wpid, q.premise) }} <span class="muted">If that's wrong, say so under "Other" or in the note.</span></div>{% endif %}
   {% if q.choices %}
   <div class="opts">{% for c in q.choices %}
-    <label><input type="radio" name="a.{{ q.id }}" value="{{ c }}" {{ "checked" if c == q.recommend }}> <span>{{ c }}{% if q.tradeoffs[c] %} <span class="muted">· {{ ask_links(e, wpid, q.tradeoffs[c]) }}</span>{% endif %}</span></label>
+    <label><input type="radio" name="a.{{ q.id }}" value="{{ c }}" {{ "checked" if c == q.recommend and not blank }}> <span>{{ c }}{% if q.tradeoffs[c] %} <span class="muted">· {{ ask_links(e, wpid, q.tradeoffs[c]) }}</span>{% endif %}</span></label>
   {% endfor %}
     <label class="other"><span>Other:</span> <input type="text" name="o.{{ q.id }}" placeholder="your own answer, or why the question is wrong" aria-label="other answer to {{ q.id }}"></label>
   </div>
