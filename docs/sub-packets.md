@@ -1,9 +1,9 @@
 # Sub-packets: a master packet, its check-ins, and who may push
 
 Status: **S1 (the push guard) and S2 (parent links, note senders) and the
-planning rule (§8) built and installed 2026-12-22. S3 (check-ins) built 2026-12-22, not installed yet.
-S4, S5 and worktree children are a proposal.** Next: install S3, then S4.
-The install before this is in `/packets/opt/wpk-venv-backup-20261222`.
+planning rule (§8) built and installed 2026-12-22. S3 (check-ins) built and installed 2026-12-22;
+no real check-in has run yet. S4, S5 and worktree children are a proposal.** Next: S4.
+The package before S3 is in `/packets/opt/wpk-pkg-backup-0897e9d`; the install before S2 in `/packets/opt/wpk-venv-backup-20261222`.
 Builds on `agent-dispatch.md` (dispatch), `delegation.md` (requests), `waiting-v1.md` (waits) and
 `parallel-packets-research.md` (children in one repo).
 
