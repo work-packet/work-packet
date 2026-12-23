@@ -57,7 +57,7 @@ def _recs(path):
 def _cards(h):
     from .dash import data
     cols, _ = data.board(h)
-    return [c for v in cols.values() for c in v]
+    return data.all_cards(cols)
 
 
 def _journal(entry):

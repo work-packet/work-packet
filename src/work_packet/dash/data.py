@@ -771,11 +771,13 @@ def _board(h, now, rows):
         og = origin(e) or {}
         c["batch"] = og.get("batch") or ""
         c["parent_wpid"] = og.get("parent")
+        c["within"] = e.get("within")
         if rows is not None:
             rows += packet_rows(e, on, nodes)
         cols[c["column"]].append(c)
     families([c for v in cols.values() for c in v])
     deadlines([c for v in cols.values() for c in v], h, now)
+    cols = fold(cols)
     stepcache.sweep(h or registry.home())
     # Sleepers soonest first; the rest by name.
     far = now + timedelta(days=36500)
@@ -818,6 +820,41 @@ def families(cards):
                      "text": "%d sub%s: %s" % (len(ks), "" if len(ks) == 1 else "s", ", ".join(
                          "%d %s" % (n[k], k) for k in ("asking", "failed", "running", "waiting",
                                                        "parked", "done") if k in n))}
+
+
+def fold(cols):
+    """Packets kept in another's folder (docs/sub-packets.md §10) have no card: each is in
+    ``inner`` of the outermost packet's that is on a board. One that needs you puts that
+    card under Needs you. If the packet it is kept in is gone, it keeps its own card."""
+    cards = [c for v in cols.values() for c in v]
+    roots = {c["root"]["wpid"]: c for c in cards if c.get("root")}
+    for c in cards:
+        c["inner"] = []
+
+    def top(c):
+        seen = set()
+        while c.get("within") in roots and c["within"] not in seen:
+            seen.add(c["within"])
+            c = roots[c["within"]]
+        return c
+    out = {k: [] for k in cols}
+    for c in cards:
+        t = top(c)
+        if t is not c:
+            t["inner"].append(c)
+    for c in cards:
+        if top(c) is not c:
+            continue
+        c["inner"].sort(key=lambda k: k["name"])
+        if c["column"] != "Done" and any(k["column"] == "Needs you" for k in c["inner"]):
+            c["column"] = "Needs you"
+        out[c["column"]].append(c)
+    return out
+
+
+def all_cards(cols):
+    """Every card, with those folded into another's (``fold``)."""
+    return [x for v in cols.values() for c in v for x in [c] + (c.get("inner") or [])]
 
 
 def deadlines(cards, h=None, now=None):
@@ -952,9 +989,10 @@ def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
     board, what is running, and the next wake-ups. ``outstanding``: the last
     check of Done packets (``closeout.board_view``)."""
     now = now or clock.now()
-    cards = [c for v in cols.values() for c in v]
+    cards = all_cards(cols)
     ago = lambda t: relative(-(now - t).total_seconds()).replace(" ago", "") if t else ""
-    needs = cols["Needs you"]
+    needs = [c for c in cards if c["column"] == "Needs you" and not (   # not for its subs' sake
+        c.get("inner") and c["ball"]["kind"] not in views.NEEDS_YOU)]
     # Questions and failures; finished work to review comes in below, with the rest
     # finished since anyone looked.
     kind = {"question": "needs", "failure": "failed"}
@@ -1013,7 +1051,7 @@ def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
     sleepers = [c for c in cols["Waiting"] if c["root"] and c["root"]["state"] == "SLEEPING"]
     rows = []
     for b in side:
-        mine = [c for c in cards if c["board"] == b["name"]]
+        mine = [c for v in cols.values() for c in v if c["board"] == b["name"]]
         counts = {k: [c for c in mine if c["column"] == k] for k in COLUMNS}
         packets = {}
         for c in mine:

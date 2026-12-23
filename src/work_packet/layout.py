@@ -18,6 +18,7 @@ OLD_DOT = ".work-packet"        # the name before 2026-12 (docs/wpk-rename-plan.
 DOTS = (DOT, OLD_DOT)           # recognised until wpkd has moved the project
 LEGACY_RUNS = "packets"
 RUNS = "runs"
+SUBS = "subs"                   # packets kept inside this one (docs/sub-packets.md §10)
 
 
 def is_packet_layout(proj):
@@ -27,6 +28,18 @@ def is_packet_layout(proj):
 def runs_dir(proj):
     """The folder holding the project's run directories."""
     return os.path.join(proj, RUNS if is_packet_layout(proj) else LEGACY_RUNS)
+
+
+def subs_dir(proj):
+    """The folder holding the packets this project's requests made."""
+    return os.path.join(proj, SUBS)
+
+
+def is_inside(proj):
+    """Whether the project is kept inside another packet's."""
+    up = os.path.dirname(os.path.normpath(proj))
+    return os.path.basename(up) == SUBS and \
+        os.path.isfile(os.path.join(os.path.dirname(up), "project.toml"))
 
 
 def run_dir(proj, wpid):

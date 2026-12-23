@@ -107,6 +107,7 @@ A **memory** size is `<int>[K|M|G|T]`; a bare number is megabytes.
 | `created` | timestamp | yes | |
 | `template` | string | no | `<template>@<version>`, e.g. `blank@1` |
 | `board` | name | no | the dash board the project is on; absent, or a board that does not exist, is `main` (§2.3) |
+| `within` | WPID | no | the root of the packet whose folder it is kept in: a request's sub-packet (docs/sub-packets.md §10) |
 | `priority` | class | no | the project's class: `urgent`, `high`, `normal` (default), `low`, `background` (docs/scheduler.md §3) |
 | `size` | name | no | the project's default job size (a `[sched.sizes]` name; an unknown one is ignored with a note) |
 | `sched` | string | no | `run` (default) or `hold`: hold starts nothing in the project; `sched_by`, `sched_at`, `sched_reason` say who held it, when and why |

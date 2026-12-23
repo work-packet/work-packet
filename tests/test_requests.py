@@ -76,14 +76,14 @@ def test_send_to_a_new_project_then_deliver(req, tmp_path):
     e = requests.send(req, "reg", by="me")
     assert e["state"] == "open" and e["to"]["created"] and e["to"]["batch"] == 1
     worker = Packet(registry.resolve("worker"))
-    assert os.path.dirname(os.path.dirname(worker.path)) == str(tmp_path / "worker")
+    assert os.path.dirname(os.path.dirname(worker.path)) == str(tmp_path / "asker" / "subs" / "worker")
     meta, _ = worker.load_status()
     assert meta["state"] == "PAUSED" and "a request from asker, not started" in meta["reason"]
     assert "pssc is not cloned" in meta["reason"] and "wpk doctor worker --fix" in meta["reason"]
     _, text = worker.load_memento()
     assert text.startswith("# Lower reg_c") and "request from packet" in text \
         and "Make reg_c classes" in text
-    ptoml = project.load_project(str(tmp_path / "worker"))
+    ptoml = project.load_project(str(tmp_path / "asker" / "subs" / "worker"))
     assert ptoml["setup"]["repo"] == [{"name": "pssc", "from": "~/projects/pssc"}]
     (rec,) = _types(worker, "received")
     assert rec["from"] == {"project": "asker", "wpid": req.wpid}
@@ -122,7 +122,7 @@ def test_a_new_delegate_with_nothing_to_set_up_starts(req, tmp_path):
     worker = Packet(registry.resolve("plain"))
     meta, _ = worker.load_status()
     assert (meta["state"], meta["reason"]) == ("RUNNABLE", None)
-    assert os.path.dirname(os.path.dirname(worker.path)) == str(tmp_path / "plain")
+    assert os.path.dirname(os.path.dirname(worker.path)) == str(tmp_path / "asker" / "subs" / "plain")
 
 
 def test_a_new_delegate_is_cloned_then_started(req, tmp_path, monkeypatch):
@@ -138,7 +138,7 @@ def test_a_new_delegate_is_cloned_then_started(req, tmp_path, monkeypatch):
     requests.send(req, "cloned", by="me")
     worker = Packet(registry.resolve("cloned"))
     assert worker.load_status()[0]["state"] == "RUNNABLE"
-    assert os.path.isdir(str(tmp_path / "cloned" / "work" / "lib" / ".git"))
+    assert os.path.isdir(str(tmp_path / "asker" / "subs" / "cloned" / "work" / "lib" / ".git"))
 
 
 def test_a_sleeping_requester_wakes(req):
@@ -190,10 +190,10 @@ def test_send_to_an_existing_project_is_its_next_batch(req, tmp_path):
     project.new("worker", "Old work.\n", path=str(tmp_path / "w"))
     worker = Packet(registry.resolve("worker"))
     with pytest.raises(requests.RequestError, match="RUNNABLE"):
-        requests.send(req, "reg")
+        requests.send(req, "reg", to="worker")   # the owner names it: any packet will do
     assert requests.get(req.wpid, "reg")["state"] == "sending"
     _finish(worker)                                   # batch 1 done: not this request's
-    e = requests.send(req, "reg")
+    e = requests.send(req, "reg", to="worker")
     assert e["to"]["batch"] == 2 and not e["to"]["created"]
     assert worker.load_status()[0]["state"] == "RUNNABLE"
     assert requests.sync() == []
@@ -208,8 +208,8 @@ def test_uncommitted_changes_refuse_the_send_unless_forced(req, tmp_path, monkey
     _finish(worker)
     monkeypatch.setattr(workspace, "dirty", lambda pkt: {"pssc": ["?? packages"]})
     with pytest.raises(requests.RequestError, match="uncommitted.*--force"):
-        requests.send(req, "reg")
-    assert main(["request", "send", "asker", "reg", "--force"]) == 0
+        requests.send(req, "reg", to="worker")
+    assert main(["request", "send", "asker", "reg", "--to", "worker", "--force"]) == 0
     assert worker.load_status()[0]["state"] == "RUNNABLE"
     assert requests.get(req.wpid, "reg")["state"] == "open"
 
@@ -345,6 +345,208 @@ def test_an_existing_delegate_keeps_its_board_and_parent(req, tmp_path):
     registry.move("asker", "cov")
     project.new("worker", "Old work.\n", path=str(tmp_path / "w"))
     _finish(Packet(registry.resolve("worker")))
-    requests.send(req, "reg")
+    requests.send(req, "reg", to="worker")
     w = registry.get("worker")
     assert registry.board_of(w) == "main" and lineage.parent(w) is None
+
+
+# --- kept in the packet that asked (docs/sub-packets.md §10) ------------------------------
+
+def _sub(req, rid="plain", to=None):
+    _brief(req, rid)
+    if to:
+        p = requests.brief_path(req.state_dir, rid)
+        text = open(p).read()
+        with open(p, "w") as fp:
+            fp.write(text.replace("to: %s\n" % rid, "to: %s\n" % to))
+    e = requests.send(req, rid, by="me")
+    return registry.get(e["to"]["project"]), Packet(e["to"]["path"])
+
+
+def _cards():
+    from work_packet.dash import data
+    cols, _ = data.board()
+    return cols, {c["name"]: c for v in cols.values() for c in v}
+
+
+def test_a_request_is_kept_in_the_packet_that_sent_it(req, tmp_path):
+    from work_packet import check, layout, lineage
+    me = registry.get("asker")
+    e, _ = _sub(req)
+    assert e["path"] == os.path.join(me["path"], "subs", "plain") and e["within"] == me["root"]
+    assert layout.is_inside(e["path"]) and not layout.is_inside(me["path"])
+    assert [x["name"] for x in lineage.inside(me)] == ["plain"]
+    assert sorted(os.listdir(tmp_path / "asker")).count("subs") == 1
+    assert not (tmp_path / "plain").exists()
+    assert not [i for i in check.check().errors if "subs" in i.path or "projects" in i.path]
+
+
+def test_a_name_someone_else_has_is_not_theirs_to_get(req, tmp_path):
+    project.new("worker", "Old work.\n", path=str(tmp_path / "w"))
+    other = Packet(registry.resolve("worker"))
+    _finish(other)
+    e = requests.send(req, "reg")
+    assert e["to"]["project"] == "asker-worker" and e["to"]["created"]
+    assert other.load_status()[0]["state"] == "COMPLETED"
+    mine = Packet(e["to"]["path"])
+    _finish(mine)
+    requests.sync()
+    _brief(req, "again")                    # the same `to` finds the same sub-packet
+    p = requests.brief_path(req.state_dir, "again")
+    text = open(p).read().replace("to: again\n", "to: worker\n")
+    with open(p, "w") as fp:
+        fp.write(text)
+    e = requests.send(req, "again")
+    assert e["to"]["project"] == "asker-worker" and e["to"]["batch"] == 2
+
+
+def test_the_board_shows_only_the_parents_card(req):
+    _, sub = _sub(req)
+    cols, cards = _cards()
+    assert set(cards) == {"asker"} and [k["name"] for k in cards["asker"]["inner"]] == ["plain"]
+    assert cards["asker"]["subs"]["n"] == 1 and cards["asker"]["column"] != "Needs you"
+
+    meta, body = sub.load_status()          # its question is still seen, on that card
+    meta.update(state="NEEDS_INPUT", reason="which one?")
+    sub.save_status(meta, body)
+    from work_packet import notify
+    from work_packet.dash import data
+    cols, cards = _cards()
+    assert [c["name"] for c in cols["Needs you"]] == ["asker"]
+    ov = data.overview(cols, [], data.side(None, cols, []), {})
+    assert [a["card"]["name"] for a in ov["attention"] if a["kind"] == "needs"] == ["plain"]
+    assert ov["tiles"]["needs"] == 1 and ov["boards"][0]["n"] == 1
+    assert [i["project"] for i in notify.items(cols) if i["type"] == "question"] == ["plain"]
+
+
+def test_a_sub_whose_parent_is_gone_gets_its_own_card(req):
+    _sub(req)
+    registry.unregister("asker")
+    assert set(_cards()[1]) == {"plain"}
+
+
+def test_ps_lists_it_under_its_parent(req, capsys):
+    project.new("bee", "x\n", path=os.path.join(os.path.dirname(registry.get("asker")["path"]), "b"))
+    _sub(req, "aaa")
+    assert main(["ps"]) == 0
+    assert [ln.split("  ")[0] or ln[:5] for ln in capsys.readouterr().out.splitlines()[1:]] == [
+        "asker", "  aaa", "bee"]
+
+
+def test_it_moves_with_its_parent(req):
+    registry.new_board("cov")
+    _sub(req)
+    registry.move("asker", "cov")
+    assert registry.board_of(registry.get("plain")) == "cov"
+
+
+def test_marking_the_parent_done_closes_it(req):
+    _, a = _sub(req, "one")
+    _, b = _sub(req, "two")
+    _finish(a)
+    _finish(req)
+    lz = Lease(b.lease_path, 1, 0, 60).acquire()
+    out = executor.mark(req, "done", by="me")
+    assert out.code == executor.LEASED and "two has a step running" in out.msg
+    assert req.load_status()[0].get("lifecycle", "open") == "open"
+    lz.release()
+    out = executor.mark(req, "done", by="me")
+    assert out.code == executor.OK and "one done, two dropped" in out.msg
+    assert a.load_status()[0]["lifecycle"] == "done"
+    m = b.load_status()[0]
+    assert (m["lifecycle"], m["state"]) == ("dropped", "PAUSED")
+
+
+def test_closing_the_parent_closes_it_and_reopening_brings_it_back(req):
+    from work_packet import closeout
+    _, sub = _sub(req)
+    _finish(req)
+    _finish(sub)
+    rec = closeout.close(registry.get("asker"), by="me")
+    assert registry.get("plain") is None and registry.get("asker") is None
+    assert len(rec["inside"]) == 1 and sub.load_status()[0]["lifecycle"] == "done"
+    closeout.reopen(rec["id"])
+    assert registry.get("plain")["within"] == registry.get("asker")["root"]
+
+
+def test_a_running_sub_stops_the_close_and_nothing_is_closed(req):
+    from work_packet import closeout
+    _sub(req, "one")
+    _, two = _sub(req, "two")
+    lz = Lease(two.lease_path, 1, 0, 60).acquire()
+    for stop in (False, True):
+        with pytest.raises(closeout.CloseError, match="two: a step is running"):
+            closeout.close(registry.get("asker"), by="me", stop=stop)
+    lz.release()
+    assert {e["name"] for e in registry.entries()} == {"asker", "one", "two"}
+
+
+def test_deleting_the_parent_keeps_its_subs_commits(req):
+    import subprocess
+    from work_packet import closeout
+    e, sub = _sub(req)
+    repo = os.path.join(sub.path, "work", "dep")
+    os.makedirs(repo)
+    git = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for a in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "work"]):
+        subprocess.run(git + a, check=True)
+    _finish(req)
+    _finish(sub)
+    with open(os.path.join(repo, "loose"), "w") as fp:
+        fp.write("x")
+    with pytest.raises(closeout.CloseError, match="deleting would lose"):
+        closeout.close(registry.get("asker"), by="me", delete=True)
+    assert registry.get("plain") is not None
+    os.unlink(os.path.join(repo, "loose"))
+    rec = closeout.close(registry.get("asker"), by="me", delete=True)
+    assert [b["commits"] for b in rec["bundles"]] == [1] and os.path.isfile(
+        rec["bundles"][0]["file"])
+    assert not os.path.exists(e["path"])
+
+
+def test_git_in_a_sub_does_not_find_the_parents_repo(req, monkeypatch):
+    """A step's folder there is inside the parent's clone, which it must not commit to."""
+    import subprocess
+    me = registry.get("asker")
+    subprocess.run(["git", "init", "-q", me["path"]], check=True)
+    _, sub = _sub(req)
+    seen = {}
+
+    def model(pkt, st, h, spec, env, *a):
+        seen.update(env)
+        raise RuntimeError("far enough")
+    monkeypatch.setattr(executor, "_model", model)
+    with pytest.raises(RuntimeError):
+        executor.step(sub.path)
+    run = lambda env: subprocess.run(["git", "rev-parse", "--show-toplevel"], cwd=sub.path,
+                                     env=env, capture_output=True, text=True).returncode
+    plain = {k: v for k, v in seen.items() if k != "GIT_CEILING_DIRECTORIES"}
+    assert run(plain) == 0 and run(seen) != 0
+
+
+def test_ivpm_rules_reach_the_steps_of_an_ivpm_workspace(req):
+    proj = registry.get("asker")["path"]
+    assert not any("IVPM" in n[0] for n in executor._wider_notes(proj))
+    d = os.path.join(req.path, "work", "repo")
+    os.makedirs(d)
+    open(os.path.join(d, "ivpm.yaml"), "w").close()
+    title, text = executor._wider_notes(proj)[0]
+    assert "IVPM" in title and "Branch first" in text
+
+
+def test_the_board_page_links_a_subs_question(req):
+    import re
+    from starlette.testclient import TestClient
+    from work_packet.dash.app import create_app
+    _, sub = _sub(req)
+    meta, body = sub.load_status()
+    meta.update(state="NEEDS_INPUT", reason="which one?")
+    sub.save_status(meta, body)
+    with TestClient(create_app(), base_url="http://127.0.0.1") as c:
+        page, home = c.get("/b/main"), c.get("/")
+        family = c.get("/b/main?parent=asker").text
+    assert page.status_code == home.status_code == 200
+    assert re.findall(r'id="card-([\w-]+)"', page.text) == ["asker"]
+    assert '<a href="/p/plain#answer">↳ plain</a>: which one?' in page.text
+    assert "/p/plain" in home.text
+    assert sorted(re.findall(r'id="card-([\w-]+)"', family)) == ["asker", "plain"]

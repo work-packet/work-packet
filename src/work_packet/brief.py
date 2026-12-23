@@ -143,7 +143,7 @@ def score(card, today, now_t):
 def _all_cards(home):
     from .dash import data
     cols, _ = data.board(home)
-    return [c for cs in cols.values() for c in cs]
+    return data.all_cards(cols)
 
 
 def _cards(home):

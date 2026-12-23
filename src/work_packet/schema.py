@@ -1517,7 +1517,7 @@ def _validate_entry_sched(d):
 def validate_registry_entry(d, stem=None):
     out = _unknown(d, ("name", "path", "root", "created", "template", "board", "priority",
                        "size", "sched", "sched_by", "sched_at", "sched_reason", "packets",
-                       "tree", "tree_by", "tree_at", "tree_reason", "frozen"))
+                       "tree", "tree_by", "tree_at", "tree_reason", "frozen", "within"))
     out += _validate_entry_sched(d)
     if not is_name(d.get("name")):
         out.append(_err("name", "required; must match [a-z0-9][a-z0-9_-]*"))
@@ -1530,6 +1530,8 @@ def validate_registry_entry(d, stem=None):
         out.append(_err("path", "required; must be an absolute path"))
     if not is_wpid(d.get("root")):
         out.append(_err("root", "required; must be a WPID"))
+    if "within" in d and not is_wpid(d["within"]):
+        out.append(_err("within", "must be the WPID of the packet it is kept in"))
     if not is_timestamp(d.get("created")):
         out.append(_err("created", "required; must be a UTC timestamp"))
     out += _validate_template(d)

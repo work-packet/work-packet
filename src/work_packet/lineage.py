@@ -79,6 +79,21 @@ def subs(entry, h=None):
                    and is_sub(e, want)), key=lambda e: e["name"])
 
 
+def inside(entry, h=None, deep=False):
+    """The packets kept in ``entry``'s own folder (docs/sub-packets.md §10), by name;
+    ``deep``: and those kept in them."""
+    es = registry.entries(h)
+    out, todo = [], [entry["root"]]
+    while todo:
+        w = todo.pop(0)
+        got = sorted((e for e in es if e.get("within") == w and e not in out),
+                     key=lambda e: e["name"])
+        out += got
+        if deep:
+            todo += [e["root"] for e in got]
+    return out
+
+
 def parent(entry, h=None):
     """The entry of ``entry``'s parent project; None without one (or if it is gone)."""
     w = parent_wpid(origin(entry))

@@ -451,7 +451,9 @@ def move(project, board, h=None):
         raise BoardError("no board named %r" % (board,))
     was = board_of(e, names)
     if was != board:
-        _set_board(e, board, h)
+        from . import lineage
+        for x in [e] + lineage.inside(e, h, deep=True):     # what is kept in it goes along
+            _set_board(x, board, h)
     return was
 
 

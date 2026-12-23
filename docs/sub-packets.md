@@ -57,7 +57,8 @@ Built (`lineage.py`):
   (covsight-core-provenance, covsight-runs, covsight-view) were made without this on `main`, and moved by hand.
 - **Adopt:** `wpk parent <packet> <parent>` links existing ones, `--none` unlinks, and with only a packet it shows
   its parent and subs. The covsight four are linked.
-- **Folders do not nest.** They stay in `/packets/<board>/<name>`.
+- **Folders do not nest** for dispatched packets: they stay in `/packets/<board>/<name>`. A packet made by a request is
+  kept in the folder of the one that asked (§10).
 - **Board:** the parent's card has one roll-up line ("4 subs: 1 asking, 3 done"); a sub's card says `↳ parent`. Subs
   keep their own column, so a question is not hidden. `/b/<board>?parent=<name>` shows one family.
 - **Closing** a parent with open subs is refused unless they are closed with it.
@@ -339,3 +340,33 @@ Six questions, four of them about carrying commits from one packet to another. T
 
 **Not enforced:** in line or request, and where a step pushes, are instructions in `protocol.md`. The push guard (§5) still applies.
 Packets made by `wpk start` (dispatch) keep their own delivery; this is for requests.
+
+## 10. A request's packet is kept in the packet that asked
+
+Asked 2026-12-23: a request should not add an unrelated packet to the boards. **Built on branch `sub-packet-lifecycle`;
+not installed. No real packet has used it yet.**
+
+- **Stored** in `<packet>/.wpk/subs/<name>/` (a packet without `.wpk/`: `<packet>/subs/<name>/`). Its registry entry says
+  `within = "<the parent's root WPID>"`, so it is scheduled, logged and costed like any packet.
+- **Names.** `to:` in a brief names a sub-packet of the one that asks: a new one, or one it has, which gets the brief as its next
+  batch. If an unrelated packet has the name, that packet is left alone and the new one is called `<parent>-<name>`. Only the
+  owner can send a request to another packet (`wpk request send --to NAME`) or give it a folder elsewhere (`--dir`).
+- **Board.** It has no card. The parent's card lists it. When it needs you, the parent's card moves to Needs you and
+  shows what it asks, and the question is in Home and in notifications under the sub's name. `/b/<board>?parent=<name>` still shows
+  the family. If the parent is no longer registered, it gets a card of its own. `wpk ps` lists it under its parent.
+- **Lifetime.** Marking the parent done closes its finished subs as done and drops the rest; dropping it drops them all.
+  Closing it closes them, reopening it brings them back, and moving it to another board moves them. All are refused while a step
+  runs in one. What is unsaved in a sub counts as unsaved in the parent: deleting the folder is refused, or keeps the commits in a bundle.
+- **Git.** A sub's folder is inside the parent's clone, so its steps run with `GIT_CEILING_DIRECTORIES`, and git there never
+  finds the parent's repo.
+
+Not done: pausing the parent does not pause its subs (`wpk tree <packet> --hold` holds them all). Packets that requests made before this keep
+their folder and card. Claude Code reads the `CLAUDE.md` of parent folders, so a sub's steps see the parent repo's too.
+
+### Local development (`prompts/local-dev.md`)
+
+wpk ships default rules for a workspace with an `ivpm.yaml`, and every step there gets them ahead of your notes, the board's and the
+project's, which can overrule them. In short: a real directory in `packages/` is an editable clone, and the fix a packet waits for is made
+there; a symlink is a shared copy and is never changed; branch before the first edit; commit there; land the dependency before the work
+that needs it, moving its pin; `ivpm status` before finishing. They are instructions: nothing checks them, except that a close counts
+unpushed commits in `packages/` as unsaved.

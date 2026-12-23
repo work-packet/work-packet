@@ -162,7 +162,7 @@ def _check_new(name, path, tz, h, packet=False):
 
 
 def new(name, prompt=None, path=None, model=None, tz=None, paused=False, dry_run=False, h=None,
-        extra=None, packet=False):
+        extra=None, packet=False, within=None):
     """``docs/runner.md`` ``wpk new`` steps 1-4 with the blank template.
 
     With no ``prompt`` the root is held for setup (docs/setup.md): ``PAUSED``
@@ -177,6 +177,8 @@ def new(name, prompt=None, path=None, model=None, tz=None, paused=False, dry_run
     ``packets/`` and no ``work/``: steps work in the packet folder itself.
     In a git clone, ``.wpk/`` and the card are put in
     ``info/exclude``.
+
+    ``within``: the WPID of the packet it is kept in (docs/sub-packets.md §10).
 
     The project is built in a hidden sibling directory and renamed into
     place, and the registry entry is written last, so a ``wpk new`` that
@@ -274,6 +276,8 @@ def new(name, prompt=None, path=None, model=None, tz=None, paused=False, dry_run
         sessionhooks.ensure([folder], ide_cfg, home=h or registry.home())
     faults.point("new-before-register")
     entry = {"name": name, "path": path, "root": root, "created": now, "template": TEMPLATE}
+    if within:
+        entry["within"] = within
     registry.register(entry, h)
     if packet:
         from . import livecard

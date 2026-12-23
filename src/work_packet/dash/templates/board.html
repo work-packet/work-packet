@@ -144,6 +144,7 @@
       <div class="brief {{ 'err' if k == 'failure' }}">{% if c.running %}<span class="state running pulse">RUN</span> {% endif %}{{ brief }}</div>
       {% if c.parent %}<div class="stat" title="sub-packet of {{ c.parent }}">↳ {{ c.parent }}</div>{% endif %}
       {% if c.subs %}<div class="stat{{ " err" if c.subs.asks }}" title="{{ c.subs.names|join(", ") }}">{{ c.subs.text }}</div>{% endif %}
+      {% for k in c.inner or () if k.column == "Needs you" %}<div class="stat err"><a href="/p/{{ k.name|urlencode }}{{ "#answer" if k.ball.kind == "question" }}">↳ {{ k.name }}</a>: {{ k.ball.text }}</div>{% endfor %}
       {% if c.root and c.root.summary and c.root.summary != brief %}<div class="stat">{{ c.root.summary }}</div>{% endif %}
       <div class="peek">
         <div><span class="pk-name">{{ c.name }}</span> <span class="pk-col">· {{ c.column }}</span></div>
@@ -183,6 +184,7 @@
       {{ pz.draft(c, "/b/" ~ (here.name|urlencode)) }}
       {% if c.parent %}<div class="asof">sub-packet of <a href="/p/{{ c.parent|urlencode }}">{{ c.parent }}</a></div>{% endif %}
       {% if c.subs %}<div class="asof{{ " err" if c.subs.asks }}"><a href="/b/{{ here.name|urlencode }}?parent={{ c.name|urlencode }}">{{ c.subs.text }}</a></div>{% endif %}
+      {% for k in c.inner or () %}<div class="asof inner">↳ <a href="/p/{{ k.name|urlencode }}">{{ k.name }}</a>: {{ k.lifecycle if k.column == "Done" else k.ball.text }}</div>{% endfor %}
       {% if c.split_of %}<div class="asof">split of <a href="/p/{{ c.split_of|urlencode }}#split">{{ c.split_of }}</a></div>{% endif %}
       {% if c.since and c.root.summary %}<div class="asof">as of {{ c.since.as_of }}{% if c.since.active %} · <span class="stale" title="a session of this packet was active after its status was written">session {{ "active now" if c.since.live and c.since.active == "now" else "open, last active " ~ c.since.active if c.since.live else "active " ~ c.since.active }}{% if c.since.edits %} · {{ c.since.edits }} edit{{ "s" if c.since.edits != 1 }} since{% endif %}</span>{% endif %}</div>{% endif %}
       <div class="counts">

@@ -82,8 +82,10 @@ request can also be sent without a question: `wpk request send`.
 
 | Target | What happens |
 |---|---|
-| `to` is a registered project | its root gets the brief as its next batch (`wpk next`): it must be stopped (`COMPLETED`, `NEEDS_INPUT`, `PAUSED`, `FAILED`). A running one is refused. |
-| `to` is not registered | `wpk new <to>` in the requester project's parent directory (or `--dir`), with the brief as the prompt, `[setup] repo` from `repo:`, and the root `PAUSED`. The owner then sets it up (`wpk setup <to> --apply`) and hands it off. |
+| `to` is a sub-packet of the requester | its root gets the brief as its next batch (`wpk next`): it must be stopped (`COMPLETED`, `NEEDS_INPUT`, `PAUSED`, `FAILED`). A running one is refused. |
+| anything else | a new sub-packet, kept in the requester's folder and closed with it (`sub-packets.md` §10), with the brief as the prompt and `[setup] repo` from `repo:`. If an unrelated packet has the name, it is called `<requester>-<to>`. It starts at once unless something it needs is missing. |
+| `--to NAME`, a registered packet | the owner names it: any stopped packet gets the brief as its next batch |
+| `--dir D` | a new packet with a folder and card of its own |
 | `--external NOTE` | no packet: the owner takes it elsewhere (an interactive session, a colleague). The result comes back with `wpk request done`. |
 
 `--to NAME` overrides `to:`. Sending writes:

@@ -253,13 +253,35 @@ def origin(entry):
 
 
 def children(entry, wpids=None, h=None):
-    """``entry``'s sub-packets (docs/sub-packets.md §2): ``[{name, lifecycle}]``."""
+    """``entry``'s sub-packets with a folder of their own (docs/sub-packets.md §2):
+    ``[{name, lifecycle}]``. Those kept in its folder close with it (``close``)."""
     from . import lineage
     want = set(wpids if wpids is not None else _wpids(entry))
     out = []
     for e in registry.entries(h):
-        if e["name"] != entry["name"] and lineage.is_sub(e, want):
+        if e["name"] != entry["name"] and not e.get("within") and lineage.is_sub(e, want):
             out.append({"name": e["name"], "lifecycle": lifecycle(e)})
+    return out
+
+
+def _inside_repos(proj, h):
+    """The git repos of the packets kept in ``proj``'s folder, read from disk: they are
+    lost with the folder, whether or not those packets are still registered."""
+    from . import workspace
+    from .packet import Packet
+    out, d = [], layout.subs_dir(proj)
+    try:
+        names = sorted(os.listdir(d))
+    except OSError:
+        return out
+    for n in names:
+        p = os.path.join(d, n)
+        if not os.path.isfile(os.path.join(p, "project.toml")):
+            continue
+        trees = []
+        for w in _wpids({"path": p}):
+            trees += workspace.git_trees(Packet(layout.run_dir(p, w))).values()
+        out += [r for r in repos(p, trees) if r not in out] + _inside_repos(p, h)
     return out
 
 
@@ -281,6 +303,10 @@ def check(entry, h=None):
     folder = layout.packet_folder(proj)
     wpids = _wpids(entry)
     findings = _busy(entry, wpids, h)
+    from . import lineage
+    for x in lineage.inside(entry, h, deep=True):
+        findings += [dict(f, msg="%s: %s" % (x["name"], f["msg"]), sub=x["name"])
+                     for f in _busy(x, _wpids(x), h)]
     extra = []
     for w in wpids:
         extra += workspace.git_trees(Packet(layout.run_dir(proj, w))).values()
@@ -300,6 +326,12 @@ def check(entry, h=None):
         if mine:                        # not just the packet's own files (harvested)
             findings.append(_finding("no-git", UNSAVED, "not in git: these files are "
                                      "nowhere else", n=len(mine), files=sorted(mine)[:SHOW_FILES]))
+    seen = {os.path.realpath(os.path.join(folder, st["path"])) for st in sts}
+    for r in _inside_repos(proj, h):
+        if os.path.realpath(r) not in seen:
+            seen.add(os.path.realpath(r))
+            sts.append(repo_state(r, folder, entry["name"]))
+            findings += _repo_findings(sts[-1])
     life = lifecycle(entry)
     if life == "open":
         findings.append(_finding("open", NOTE, "it is still open: closing marks it done"))
@@ -582,6 +614,30 @@ def _rmtree(folder):
         raise OSError("%s is still there" % folder)
 
 
+def _refuse_busy(findings):
+    busy = [f["msg"] for f in findings if f["severity"] == BUSY]
+    if busy:
+        raise CloseError("it is busy: " + "; ".join(busy))
+
+
+def _refuse_delete(entry, res, force):
+    if not owned(entry):
+        raise CloseError("wpk did not make %s, so it will not delete it: close it, "
+                         "then delete the folder yourself" % res["folder"])
+    lost = [f for f in res["findings"] if f["severity"] == UNSAVED and f["kind"] != "unpushed"]
+    if lost and not force:
+        raise CloseError("deleting would lose: %s (force to delete anyway)"
+                         % "; ".join(f["msg"] for f in lost))
+
+
+def _state(entry):
+    from . import executor
+    try:
+        return executor.packet_of(entry).load_status()[0].get("state")
+    except (OSError, ValueError):
+        return None
+
+
 def close(entry, by=None, stop=False, drop=False, delete=False, force=False, fp=None,
           note=None, keep_lifecycle=False, rm_later=False, with_children=False, h=None):
     """Take ``entry`` off the board (docs/close-remove-plan.md §2), and with
@@ -596,7 +652,7 @@ def close(entry, by=None, stop=False, drop=False, delete=False, force=False, fp=
     from it first, each by the same rules (and their folders too with
     ``delete``); one that refuses stops it, and those closed stay closed.
     Returns the closed record."""
-    from . import executor, split
+    from . import executor, lineage, split
     from .hookcmd import _journal, _root
     from .packet import Packet, user
     h = h or registry.home()
@@ -604,6 +660,11 @@ def close(entry, by=None, stop=False, drop=False, delete=False, force=False, fp=
     res = check(entry, h)
     if fp and fp != res["fp"]:
         raise CloseError("something changed since you looked: check it again")
+    # Before anything under it is closed, so that a refusal leaves them all as they were.
+    later = (("children",) if with_children else ()) + (("queued", "stranded") if stop else ())
+    _refuse_busy([f for f in res["findings"] if f["kind"] not in later])
+    if delete:
+        _refuse_delete(entry, res, force)
     done = []
     kids = [k for k in children(entry, h=h) if k["lifecycle"] == "open"] \
         if with_children else []
@@ -618,23 +679,23 @@ def close(entry, by=None, stop=False, drop=False, delete=False, force=False, fp=
             raise CloseError("%s, made from it, would not close: %s" % (k["name"], ex)) \
                 from None
         done.append("closed %s" % k["name"])
-    if kids or stop:
+    inner = []
+    for x in lineage.inside(entry, h):  # its folder is theirs: they go with it, files and all
+        try:
+            r = close(x, by=by, stop=stop, drop=drop or _state(x) != "COMPLETED", note=note,
+                      keep_lifecycle=keep_lifecycle, with_children=True, h=h)
+        except CloseError as ex:
+            raise CloseError("%s, kept in it, would not close: %s" % (x["name"], ex)) from None
+        inner.append(r["id"])
+        done.append("closed %s" % x["name"])
+    if kids or inner or stop:
         if stop:
             done += _stop(entry, res, by, h)
         res = check(entry, h)
-    busy = [f for f in res["findings"] if f["severity"] == BUSY]
-    if busy:
-        raise CloseError("it is busy: " + "; ".join(f["msg"] for f in busy))
+    _refuse_busy(res["findings"])
     folder = res["folder"]
     if delete:
-        if not owned(entry):
-            raise CloseError("wpk did not make %s, so it will not delete it: close it, "
-                             "then delete the folder yourself" % folder)
-        lost = [f for f in res["findings"] if f["severity"] == UNSAVED
-                and f["kind"] != "unpushed"]
-        if lost and not force:
-            raise CloseError("deleting would lose: %s (force to delete anyway)"
-                             % "; ".join(f["msg"] for f in lost))
+        _refuse_delete(entry, res, force)
     proj = entry["path"]
     root = _root(proj)
     now = time.time()
@@ -659,7 +720,7 @@ def close(entry, by=None, stop=False, drop=False, delete=False, force=False, fp=
            "lifecycle": lifecycle(entry), "folder": folder, "board": registry.board_of(entry),
            "summary": summary(res), "counts": res["counts"], "owned": owned(entry),
            "split": split.info(entry) is not None, "entry": dict(entry),
-           "bundles": bundles, "note": note, "stopped": done}
+           "bundles": bundles, "note": note, "stopped": done, "inside": inner or None}
     _save_closed(rec, h)
     registry.unregister(entry["name"], h)
     drop_cached(entry["name"], h)
@@ -731,6 +792,11 @@ def reopen(cid, h=None):
         e.pop("board")
     registry.register(e, h)
     forget(cid, h)
+    for x in rec.get("inside") or ():   # what was kept in it, closed with it
+        try:
+            reopen(x, h)
+        except CloseError:
+            pass                        # closed again since, or its name is taken
     return e
 
 

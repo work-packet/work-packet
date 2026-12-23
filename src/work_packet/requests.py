@@ -182,9 +182,38 @@ def _new_dir(proj, to, h=None):
     return d or os.path.join(os.path.dirname(layout.packet_folder(proj)), to)
 
 
+def _entry(proj, h=None):
+    return next((x for x in registry.entries(h) if proj and os.path.realpath(x["path"])
+                 == os.path.realpath(proj)), None)
+
+
+def target(me, to, h=None):
+    """Where a brief's ``to`` goes, for the requester's entry ``me``: ``(entry, name)``. A
+    request is the requester's sub-packet, so ``to`` names one of those. A packet that is
+    not, and happens to have the name, is left alone: ``(None, a free name)``."""
+    from . import lineage
+    if me is None:
+        return registry.get(to, h), to
+    subs = lineage.subs(me, h)
+    for e in [x for x in subs if x["name"] == to] + [
+            x for x in subs if x.get("within") == me["root"]
+            and lineage.origin(x).get("called") == to]:
+        return e, e["name"]
+    name, n = to, 1
+    while registry.get(name, h) is not None or \
+            os.path.lexists(os.path.join(layout.subs_dir(me["path"]), name)):
+        tail = "-" + to + ("-%d" % n if n > 1 else "")
+        name = me["name"][:max(64 - len(tail), 1)] + tail
+        name, n = name[-64:].lstrip("-_"), n + 1
+    return None, name
+
+
 def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=False,
          auto=False):
     """Send request ``rid`` of the requester ``pkt`` (§4). Returns the index entry.
+    A new packet is kept in the requester's folder and lives as long as it
+    (docs/sub-packets.md §10). ``to``: the owner names another packet, which may be
+    any; ``path``: the owner wants a packet of its own, there.
     ``force``: an existing project takes it even with uncommitted changes in its
     work repos (they stay as they are for its next step). ``auto``: ``send_queued``."""
     from . import actions, project
@@ -198,9 +227,15 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=Fal
     if proj is None:
         raise RequestError("%s is not in a project" % pkt.path)
     pname = load_project(proj)["name"]
-    to = to or meta["to"]
+    me, named = _entry(proj, h), to
+    to = called = to or meta["to"]
     if not external and not schema.is_name(to):
         raise RequestError("%r is not a project name" % to)
+    ent = None
+    if not external:
+        ent = registry.get(to, h) if named or path else None
+        if ent is None:
+            ent, to = target(me, to, h)
     e = {"id": rid, "title": meta["title"].strip(),
          "from": {"project": pname, "wpid": pkt.wpid, "path": pkt.path},
          "to": {"external": external} if external else {"project": to},
@@ -212,7 +247,6 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=Fal
     _save(e, h)
     if not external:
         text = instruction(meta, body, pname, pkt.wpid)
-        ent = registry.get(to, h)
         if ent is not None:
             root = Packet(layout.run_dir(ent["path"], ent["root"]))
             try:
@@ -230,19 +264,21 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=Fal
                                    " (to send it anyway: --force, or the dash's box)"))
             created = False
         else:
-            # The requester's board's packet directory (docs/agent-dispatch.md §3);
-            # else beside the requester's folder, never inside it (its repo).
-            dest = os.path.abspath(path) if path else _new_dir(proj, to, h)
-            # Its sub-packet, on its board (docs/sub-packets.md §2): that board's notes are
-            # its rules too. No depth or count limit here: the owner said yes to this one.
-            me = next((x for x in registry.entries(h) if os.path.realpath(x["path"])
-                       == os.path.realpath(proj)), None)
+            # Kept in the requester's own .wpk/ (docs/sub-packets.md §10), on its board: that
+            # board's notes are its rules too. No depth or count limit here: the owner said
+            # yes to this one. An unregistered requester's goes beside its folder.
+            inside = me is not None and not path
+            dest = os.path.abspath(path) if path else \
+                os.path.join(layout.subs_dir(proj), to) if inside else _new_dir(proj, to, h)
             extra = {"origin": {"by": "packet:%s" % pkt.wpid,
                                 "parent": load_project(proj)["root"]}}
+            if called != to:
+                extra["origin"]["called"] = called      # what its requester's briefs call it
             if meta.get("repo"):
                 extra["setup"] = {"repo": [dict(r) for r in meta["repo"]]}
             try:
-                plan = project.new(to, text, path=dest, paused=True, h=h, extra=extra)
+                plan = project.new(to, text, path=dest, paused=True, h=h, extra=extra,
+                                   within=me["root"] if inside else None)
             except (ProjectError, OSError) as ex:
                 raise RequestError("new project %s: %s" % (to, ex)) from None
             if me is not None:
@@ -305,8 +341,7 @@ def may_send(pkt, rids, state_dir, h=None):
             return "%s: the owner's approval of item %s does not name the repo %s; ask" % (
                 rid, item, ", ".join(new))
     proj = project_of(pkt.path)
-    e = next((x for x in registry.entries(h) if proj and os.path.realpath(x["path"])
-              == os.path.realpath(proj)), None)
+    e = _entry(proj, h)
     if e is None:
         return "this packet is not registered"
     why = lineage.refusal(e, len(rids), h=h) or checkin.over(e, h=h)
@@ -353,7 +388,7 @@ def send_queued(h=None):
                 if e["state"] == "sending":     # its sender died: nobody else holds the lock
                     raise RequestError("sending it stopped part-way; look at packet %s before "
                                        "sending it again" % e["to"].get("project"))
-                if _busy(e["to"]["project"], h):
+                if _busy(pkt, e["to"]["project"], h):
                     continue
                 send(pkt, e["id"], by=AUTO_BY, h=h, auto=True)
             except Exception as ex:             # noqa: BLE001 - the requester must hear of it
@@ -368,8 +403,8 @@ def send_queued(h=None):
                     log.exception("telling %s", pkt.wpid[:8])
 
 
-def _busy(name, h=None):
-    ent = registry.get(name, h)
+def _busy(pkt, name, h=None):
+    ent, _ = target(_entry(project_of(pkt.path), h), name, h)
     if ent is None:
         return False
     try:

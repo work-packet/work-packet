@@ -205,17 +205,19 @@ dependency. Don't work around it silently. First decide who does it:
 
 - **You, in line**, when both hold: the dependency's source is checked out in
   this workspace (a git clone you can write to, not a shared or read-only
-  copy), and this task would mostly wait for the result. That a package manager
-  put the clone there is no reason against it. Make it outline items of this
-  task. Work on a branch in that clone (`wpk/<this project>`), commit there, run
-  that repo's own tests, and note the clone, the branch and its base in
-  `env.md`: a package update can move the clone off your branch. Landing it
-  needs the owner's yes (`lands`, below).
+  copy; with IVPM, a real directory in `packages/`), and this task would mostly
+  wait for the result. Make it outline items of this task. Work on a branch in
+  that clone (`wpk/<this project>`), commit there, run that repo's own tests, and
+  note the clone, the branch and its base in `env.md`. Landing it needs the
+  owner's yes (`lands`, below). "Local development" in the prompt, if it is
+  there, has the rules.
 - **Another agent, by a request**, otherwise: there is no such clone, or the
   work is long and this task has enough else to do. Say which in the question.
   You still manage that work to its end: see "Closing a request".
 
-A **request** is a brief another agent works from, in another project. If an
+A **request** is a brief another agent works from, in a sub-packet of this one:
+wpk keeps it in this packet's folder, shows it on this packet's card, and closes
+it with this packet. If an
 earlier request of yours to the same repo has not landed, land it first, or
 send the new one to the same packet once it stops, so that it builds on that
 work. Two packets starting from the same commit leave you a merge.
@@ -225,8 +227,8 @@ work. Two packets starting from the same commit leave you a merge.
    ```markdown
    ---
    title: Lower reg_c register access in pssc sv-native
-   to: pssc-reg-lowering           # the project that does it (new or existing)
-   repo:                           # optional: what a new project clones
+   to: pssc-reg-lowering           # a name for the sub-packet; one you have already gets it as its next work
+   repo:                           # optional: what a new sub-packet clones
      - name: pssc
        from: ~/projects/pssc       # a URL or a local clone
    ---
@@ -251,7 +253,7 @@ work. Two packets starting from the same commit leave you a merge.
    ```yaml
    ask:
      - id: pssc
-       q: Send request pssc-reg (lower reg_c in pssc) to a new project pssc-reg-lowering?
+       q: Send request pssc-reg (lower reg_c in pssc) to a sub-packet, pssc-reg-lowering?
        recommend: "yes"
        request: pssc-reg
        lands:                      # a yes also lets you merge the checked result, and push

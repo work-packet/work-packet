@@ -67,9 +67,9 @@ def items(cols, now=None):
     shows (before snoozes)."""
     from .dash import data
     now = time.time() if now is None else now
-    cards = [c for v in cols.values() for c in v]
+    cards = data.all_cards(cols)
     rows = [{"kind": {"question": "needs", "failure": "failed"}[c["ball"]["kind"]], "card": c}
-            for c in cols.get("Needs you", ()) if c["ball"]["kind"] in ("question", "failure")]
+            for c in cards if c["column"] == "Needs you" and c["ball"]["kind"] in ("question", "failure")]
     rows += [{"kind": {"your turn": "yourturn"}.get(it["type"], it["type"]), "card": c,
               "item": it} for c in cards for it in c.get("sessions") or ()]
     rows += [{"kind": "job", "card": c, "item": it} for c in cards

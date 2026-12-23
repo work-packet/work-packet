@@ -737,7 +737,8 @@ def cmd_board(args) -> int:
             on = [b["name"] for b in bs]
             es = registry.entries()
             for b in bs:
-                ps = [e["name"] for e in es if registry.board_of(e, on) == b["name"]]
+                ps = [e["name"] for e in es if registry.board_of(e, on) == b["name"]
+                      and not e.get("within")]
                 print("%-20s %s" % (b["name"], ", ".join(ps) or "-"))
     except registry.BoardError as e:
         return _err(str(e))
@@ -1116,7 +1117,7 @@ def cmd_seen(args) -> int:
     from .dash import data
     from .packet import Packet
     cols, _ = data.board()
-    unread = sorted((c for v in cols.values() for c in v if c["unread"]),
+    unread = sorted((c for c in data.all_cards(cols) if c["unread"]),
                     key=lambda c: c["unread"]["at"], reverse=True)
     if not args.projects and not args.all:
         for c in unread:

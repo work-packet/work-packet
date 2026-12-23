@@ -389,7 +389,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         ov["snoozed"] = sum(1 for a in ov["attention"] if a["key"] in snz)
         ov["attention"] = [a for a in ov["attention"] if a["key"] not in snz]
         since = attention.since(h, me)          # the page's beacon records the visit
-        cards = [c for v in cols.values() for c in v]
+        cards = data.all_cards(cols)
         # The last 24 h of Activity (docs/dash-redesign-plan.md step 6)
         last, _ = await run_in_threadpool(data.activity_feed, cards, time.time() - 86400,
                                           None, None, None, 40)
@@ -438,7 +438,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         days = days if days in (1, 7, 30) else 7
         project, board = q.get("project") or None, q.get("board") or None
         kinds = set(q.getlist("kind")) or None
-        cards = [c for v in cols.values() for c in v]
+        cards = data.all_cards(cols)
         evs, more = await run_in_threadpool(data.activity_feed, cards, time.time() - days * 86400,
                                             project, board, kinds)
         return await arender(request, "activity.html", days=evs and data.by_day(evs) or [],
@@ -460,7 +460,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         q = request.query_params
         names = [n for n in (q.get("w") or "").split(",") if n]
         cols, _ = await board_of()
-        cards = [c for v in cols.values() for c in v]
+        cards = data.all_cards(cols)
         auto = wall.auto(cards, clock.now()) if q.get("auto") == "1" else []
         want = list(dict.fromkeys(names + auto))
 
@@ -591,8 +591,9 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
             cols = {k: [c for c in v if c.get("batch") == batch] for k, v in cols.items()}
         family = request.query_params.get("parent", "")
         if family:              # a packet and its sub-packets (docs/sub-packets.md §2)
-            cols = {k: [c for c in v if family in (c["name"], c.get("parent"))]
-                    for k, v in cols.items()}
+            every = data.all_cards(cols)        # those folded into its card too
+            cols = {k: [c for c in every if c["column"] == k and
+                        family in (c["name"], c.get("parent"))] for k in cols}
         bset = await run_in_threadpool(board_settings, name)
         snap = await run_in_threadpool(dsched.snapshot, home)
         watchers = await run_in_threadpool(data.watchers, home, name)
@@ -1147,7 +1148,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         names = [n for n in f.get("project") or () if n]
         if (f.get("all") or [""])[0]:
             cols, _ = await board_of()
-            names = [c["name"] for v in cols.values() for c in v if c["unread"]]
+            names = [c["name"] for c in data.all_cards(cols) if c["unread"]]
         if not names:
             return back("/#attention", executor.Outcome(executor.USAGE, "tick some first"),
                         poke_runner=False)
@@ -1666,7 +1667,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         if b is None and "day" in request.path_params:
             return not_found(request, "a brief for %s" % day)
         cols, broken = await board_of()
-        cards = [c for cs in cols.values() for c in cs]
+        cards = data.all_cards(cols)
         rows = await run_in_threadpool(brief.live_rows, h, b, cards) if b else None
         w = brief.writing() if day == time.strftime("%Y-%m-%d") else None
         return await arender(request, "brief.html", b=b, day=day, days=brief.days(h), rows=rows,

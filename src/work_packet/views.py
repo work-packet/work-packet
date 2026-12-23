@@ -219,7 +219,16 @@ def ps(entries, show_all=False, now=None, raw=False):
     state instead). Projects that are done are left out unless ``show_all``."""
     now = now or clock.now()
     rows = []
-    for e in entries:
+    roots, kept, order = {e["root"] for e in entries}, {}, []
+    for e in entries:                   # those kept in another's folder come under it
+        kept.setdefault(e.get("within") if e.get("within") in roots else None, []).append(e)
+
+    def under(w, depth):
+        for e in kept.get(w, ()):
+            order.append(e if not depth else dict(e, name="  " * depth + e["name"]))
+            under(e["root"], depth + 1)
+    under(None, 0)
+    for e in order:
         try:
             tz = clock.zone(load_project(e["path"]).get("tz"))
         except (ProjectError, clock.ResumeError):

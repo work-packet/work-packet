@@ -3,6 +3,7 @@
 import dataclasses
 import difflib
 import functools
+import glob
 import json
 import logging
 import os
@@ -13,8 +14,8 @@ import urllib.parse
 import uuid
 from dataclasses import dataclass
 
-from . import (clock, docs, faults, frontmatter, fsutil, harness, journal, livecard, model,
-               notes, procs, profiles, prompt, questions, registry, report, schema, spawn,
+from . import (clock, docs, faults, frontmatter, fsutil, harness, journal, layout, livecard,
+               model, notes, procs, profiles, prompt, questions, registry, report, schema, spawn,
                waiting, workspace)
 from . import cost, hooks as hookmod, limits
 from .lease import Lease, LeaseHeld
@@ -994,12 +995,20 @@ def _deliver_mode(proj):
         return None
 
 
+LOCAL_DEV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "prompts", "local-dev.md")
+
+
 def _wider_notes(proj):
-    """The step's notes from beyond the project (docs/agent-dispatch.md §4.2):
-    its board's, yours, and its delivery, general to specific."""
+    """The step's notes from beyond the project (docs/agent-dispatch.md §4.2): wpk's
+    defaults for an IVPM workspace, yours, its board's, and its delivery, general to
+    specific."""
     from . import registry
     from .tomlio import load_toml
     out = []
+    if os.path.isfile(os.path.join(layout.packet_folder(proj), "ivpm.yaml")) or \
+            glob.glob(os.path.join(glob.escape(layout.runs_dir(proj)), "*", "work", "*",
+                                   "ivpm.yaml")):
+        out.append(("Local development (IVPM)", fsutil.read_text(LOCAL_DEV)))
     try:
         e = next((x for x in registry.entries() if os.path.realpath(x["path"])
                   == os.path.realpath(proj)), None)
@@ -1099,6 +1108,10 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
         notes=(notes.inbox(pkt), os.path.join(sd, notes.SEEN)) if h.caps.inject else None)
     env = dict(os.environ, WPK_WPID=meta["wpid"], WPK_STEP=str(n), WPK_ATTEMPT=str(a))
     env.pop("WPK_DELIVER", None)
+    if layout.is_inside(st.project_dir):    # git must not find the repo it is kept in
+        env["GIT_CEILING_DIRECTORIES"] = os.pathsep.join(filter(None, (
+            os.path.dirname(os.path.realpath(st.project_dir)),
+            env.get("GIT_CEILING_DIRECTORIES"))))
     dl = _deliver_mode(st.project_dir)
     if dl:                  # bghook.py refuses `git push` (docs/agent-dispatch.md §5.4)
         env["WPK_DELIVER"] = dl
@@ -1562,6 +1575,61 @@ MARKS = ("done", "reopen", "drop", "autonomy")
 
 
 def mark(pkt, op, by=None, note=None, autonomy=None, review=None):
+    """``_mark``, and for ``done`` and ``drop`` of a project's root, the packets kept in its
+    folder too (docs/sub-packets.md §10): finished ones done, the rest dropped. Refused while
+    a step runs in one."""
+    inner = []
+    if op in ("done", "drop"):
+        from . import decisions, lineage
+        e = decisions.entry_of(pkt)
+        if e is not None and e["root"] == pkt.wpid:
+            inner = [(x["name"], packet_of(x)) for x in lineage.inside(e)]
+            for x in lineage.inside(e, deep=True):
+                p = packet_of(x)
+                try:
+                    m = p.load_status()[0]
+                except (OSError, frontmatter.FrontMatterError):
+                    continue
+                if _leased(p):
+                    return Outcome(LEASED, "its sub-packet %s has a step running; try again when "
+                                   "it ends, or pause it first" % x["name"])
+                if taken_by(m):
+                    return Outcome(NOT_RUNNABLE, "its sub-packet %s is taken by %s; release it "
+                                   "first" % (x["name"], m["taken_by"]))
+    out = _mark(pkt, op, by, note, autonomy, review)
+    if out.code != OK or not inner:
+        return out
+    from .views import lifecycle
+    did = []
+    for name, p in inner:
+        try:
+            m = p.load_status()[0]
+        except (OSError, frontmatter.FrontMatterError):
+            continue
+        if lifecycle(m) != "open":
+            continue
+        how = "done" if op == "done" and m["state"] == "COMPLETED" else "drop"
+        got = mark(p, how, by="parent:" + e["name"], note="closed with %s" % e["name"])
+        did.append("%s %s" % (name, {"done": "done", "drop": "dropped"}[how])
+                   if got.code == OK else "%s not closed: %s" % (name, got.msg))
+    return Outcome(OK, out.msg + "; with it: " + ", ".join(did)) if did else out
+
+
+def packet_of(entry):
+    """An entry's root packet."""
+    return Packet(layout.run_dir(entry["path"], entry["root"]))
+
+
+def _leased(pkt):
+    from . import lease
+    try:
+        lz = lease.read(pkt.lease_path)
+    except (OSError, ValueError):
+        return False
+    return bool(lz) and not lease.is_stale(lz)
+
+
+def _mark(pkt, op, by=None, note=None, autonomy=None, review=None):
     """A person's facts about the packet (docs/collaboration.md §4.1, §4.4):
     ``done`` and ``drop`` close it, ``reopen`` opens it again, ``autonomy`` sets
     how much the runner may do on its own (``autonomy``: manual, handoff or
