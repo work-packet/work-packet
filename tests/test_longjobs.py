@@ -62,10 +62,11 @@ def test_it_runs_with_the_steps_environment_but_not_its_secrets_or_number(pkt, m
     assert "s3cret" not in open(os.path.join(d, "env.json")).read()
     for k in ("MY_API_KEY", "GH_TOKEN", "WPK_STEP"):
         monkeypatch.delenv(k)
+    monkeypatch.setenv("PATH", os.environ["PATH"] + ":/node/bin")
     r = go(pkt, Local(), "e")
     log = open(os.path.join(d, "log")).read()
     assert (r["how"], r["code"]) == ("exited", 3) and r["host"]
-    assert "MY_VAR=x y\n" in log and "oops" in log and "%s\n" % tmp_path in log and "WPK_CPUS=1\n" in log
+    assert "MY_VAR=x y\n" in log and "oops" in log and ":/node/bin\n" in log and "%s\n" % tmp_path in log and "WPK_CPUS=1\n" in log
     assert "WPK_STEP=0\n" in log                    # an agent's still, but not killed with step 7
     assert not os.path.exists(os.path.join(d, "env.json"))
     assert longjobs.live() == [] and "FAILED (exit 3)" in longjobs.state_text(r)
@@ -127,12 +128,14 @@ def test_gone_without_a_result(pkt, fakelocal, monkeypatch):
     assert "gone" not in longjobs.find(pkt, "a")                    # not listed yet
     later(monkeypatch, minutes=3)
     longjobs.run(None, fakelocal, sconfig.load())
+    with open(os.path.join(longjobs._dir(r), "launch.log"), "w") as fp:
+        fp.write("x\nwpk: command not found\n")            # it never got as far as the wrapper
     later(monkeypatch, minutes=2)
     longjobs.run(None, fakelocal, sconfig.load(), poll=False)
     assert longjobs.find(pkt, "a")["state"] == "PENDING"
     longjobs.run(None, fakelocal, sconfig.load())
     r = longjobs.find(pkt, "a")
-    assert r["how"] == "lost" and "unknown to the batch system" in longjobs.state_text(r)
+    assert r["how"] == "lost" and "batch system; command not found" in longjobs.state_text(r)
 
 
 def test_it_runs_once_however_often_it_is_submitted(pkt, tmp_path):

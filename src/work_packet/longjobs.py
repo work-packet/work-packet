@@ -262,6 +262,9 @@ def execute(d):
         json.dump({"t": _ts(), "host": socket.gethostname(), "pid": os.getpid(), "ref": batch_job()}, fp)
     env = dict(os.environ)
     env.update(_read(os.path.join(d, "env.json")) or {})
+    here = os.environ.get("PATH", "")   # the node's too: its `wpk`, for `wpk job signal`
+    if here and here != env.get("PATH"):
+        env["PATH"] = "%s:%s" % (env.get("PATH", ""), here)
     env.update(WPK_JOB=r["name"], WPK_JOB_DIR=d, WPK_CPUS=str(r["cpus"]), WPK_MEM_MB=str(r["mem_mb"]))
     try:
         os.unlink(os.path.join(d, "env.json"))
@@ -410,7 +413,9 @@ def _one(r, recs, st, up, backend, cfg, h):
     if _age(r["gone"]) >= GONE_S or (stop and not began):
         _end(r, "cancelled" if stop else "lost", st.code)
         if not stop:
-            r["why"] = st.reason or "its process went away without a result"
+            from .sched.dispatcher import _last_line
+            r["why"] = "; ".join(x for x in (st.reason or "its process went away without a result",
+                                             _last_line(os.path.join(d, "launch.log"))) if x)
     return None
 
 
