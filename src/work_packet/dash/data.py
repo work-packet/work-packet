@@ -262,7 +262,7 @@ def tree(entry, now=None):
             "seen": _ts(meta.get("seen")),
             "pausing": _pausing(pkt) is not None, "resumable": resumable(meta),
             "taken_by": meta.get("taken_by"), "taking": _taking(pkt),
-            "waiting_on": meta.get("waiting_on"),
+            "waiting_on": meta.get("waiting_on"), "resume_expr": meta.get("resume_expr"),
             # the person's facts (docs/collaboration.md §4.1); views derive the rest
             "lifecycle": meta.get("lifecycle"), "autonomy": meta.get("autonomy"),
             "review": meta.get("review"), "owner": meta.get("owner"),
@@ -435,6 +435,15 @@ def glance(c):
     return {"name": c["name"], "ball": b, "driver": c.get("driver"), "column": c["column"],
             "needs": needs, "jobs": len(c.get("jobs") or ()),
             "url": "/p/%s" % urlquote(c["name"])}
+
+
+def _long_jobs(pkt, keep=20):
+    """The packet's long jobs for its page, newest first (longjobs.py)."""
+    from .. import longjobs
+    return [dict(r, text=longjobs.state_text(r), command=longjobs.command(r),
+                 said=longjobs.signals(r)[-5:], tail=longjobs.tail(r, 40), on=r["state"] != longjobs.ENDED,
+                 dir=longjobs._dir(r))
+            for r in reversed(longjobs.of_packet(pkt)[-keep:])]
 
 
 def job_state(entry):
@@ -1261,7 +1270,7 @@ def packet(entry, wpid, now=None):
         "timeline": views.timeline(pkt, limit=60),
         "next": _next(meta, now, tz), "journal": pkt.journal().records[-200:],
         "notes": notes_mod.queued(pkt),
-        "questions": questions.of_packet(pkt),
+        "questions": questions.of_packet(pkt), "long_jobs": _long_jobs(pkt),
         "report": report(entry, pkt) if meta.get("state") in ("COMPLETED", "FAILED") else None,
     }
 

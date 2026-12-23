@@ -116,9 +116,10 @@ def _in(low, e):
 
 def _wait(low, e):
     """``wait [all|any] <what>[, <what>...][, at most in <N> <unit>]``, where <what> is
-    ``children``, a spawn name, or ``request <id>`` (docs/waiting-v1.md §4)."""
+    ``children``, a spawn name, ``request <id>`` (docs/waiting-v1.md §4), ``jobs``, or
+    ``job <name> [started]`` (docs/long-jobs.md)."""
     usage = ("expected 'wait [any] children', 'wait [any] <spawn name>, ...' or "
-             "'wait request <id>', with an optional ', at most in <N> <unit>'")
+             "'wait request <id>', 'wait job <name>', with an optional ', at most in <N> <unit>'")
     body = low[4:].lstrip(" :")
     parts = [p.strip() for p in body.split(",")]
     count, unit = WAIT_FALLBACK
@@ -133,6 +134,11 @@ def _wait(low, e):
         words = p.split()
         if len(words) == 2 and words[0] == "request" and _NAME_RX.match(words[1]):
             targets.append("request:" + words[1])
+        elif words == ["jobs"]:
+            targets.append("jobs")
+        elif len(words) in (2, 3) and words[0] == "job" and _NAME_RX.match(words[1]) and \
+                words[2:] in ([], ["started"]):
+            targets.append(":".join(words))
         elif len(words) == 1 and _NAME_RX.match(words[0]):
             targets.append(words[0])
         else:

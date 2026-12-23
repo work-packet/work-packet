@@ -1397,6 +1397,12 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         elif op == "accept-draft":      # the scribe's draft becomes yours (plan G3)
             from .. import checkpoint
             out, _ = await run_in_threadpool(checkpoint.accept_draft, pkt, by)
+        elif op == "cancel-job":        # longjobs.py
+            from .. import longjobs
+            r = longjobs.find(pkt, one("job"))
+            ok = r is not None and await run_in_threadpool(longjobs.cancel, r, by)
+            out = executor.Outcome(executor.OK if ok else executor.USAGE, "cancelling job %s" % r["name"]
+                                   if ok else "that job has ended")
         elif op == "keep":              # take back a pause that has not happened yet
             out = await run_in_threadpool(executor.withdraw_pause, pkt)
         elif op in ("done", "drop", "reopen"):     # docs/collaboration.md §4.1

@@ -662,6 +662,16 @@ def _requests_section(pkt):
         return ""
 
 
+def _jobs_section(pkt, n):
+    """The step prompt's "Jobs" (longjobs.py); "" if they can't be read."""
+    from . import longjobs
+    try:
+        return longjobs.section(pkt, n)
+    except Exception:           # noqa: BLE001 - a step runs without it
+        log.exception("the jobs of %s", pkt.wpid[:8])
+        return ""
+
+
 def _validate_pending(pkt, st=None):
     """(memento meta, problem message or None). ``st``: the project's settings,
     for the sizes its steps may ask for."""
@@ -710,6 +720,11 @@ def _validate_pending(pkt, st=None):
             return None, ".pending/memento.md: rules: %s" % why
     kind = clock.parse_resume(mm["resume"]).kind
     if kind == "done":
+        from . import longjobs
+        left = longjobs.unfinished(pkt)
+        if left:
+            return None, "resume: done, but these jobs have not ended: %s. Wait for them " \
+                "(resume: wait jobs), or `wpk job cancel` them" % ", ".join(left)
         left = _open_items(os.path.join(pkt.pending_dir, "state", "outline.md"))
         if left:
             return None, "resume: done, but state/outline.md has open items: %s. " \
@@ -1047,7 +1062,7 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
                         handoffs=handoffs,
                         last_attempt=_last_attempt(pkt, n), notes=queued,
                         sizes=_size_list(st), more_sizes=_larger_sizes(st),
-                        requests=_requests_section(pkt),
+                        requests=_requests_section(pkt) + _jobs_section(pkt, n),
                         wider_notes=_wider_notes(st.project_dir))
     fsutil.atomic_write(os.path.join(sd, "prompt.md"), text)
     # 7. step-start, then 5. snapshot (so the journal line is part of it).

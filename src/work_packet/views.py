@@ -141,6 +141,9 @@ def ball(meta, running=None, present=(), jobs=(), now=None):
             return {"who": "agent", "kind": "children", "text": "waits on its children"}
         return {"who": "agent", "kind": "queued", "text": "queued for the runner"}
     if st == "SLEEPING":
+        if any(t.startswith("job:") for t in meta.get("waiting_on") or ()):
+            return {"who": "external", "kind": "external", "text": "waiting on " + (
+                meta.get("resume_expr") or "wait its job")[4:].strip()[:60].strip(" :")}
         if meta.get("waiting_on"):
             return {"who": "agent", "kind": "children", "text": "waits on its children"}
         return {"who": "scheduled", "kind": "scheduled", "text": "wakes later"}

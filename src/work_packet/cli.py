@@ -1442,6 +1442,51 @@ def cmd_run(args) -> int:
         return 2
 
 
+def cmd_job(args) -> int:
+    """``wpk job``: long jobs a packet sleeps on (docs/long-jobs.md)."""
+    import time as _time
+    from . import longjobs, registry, schema
+    if args.op == "exec":
+        return longjobs.execute(args.dir)
+    try:
+        if args.op == "signal":
+            longjobs.say(args.text)
+            return 0
+        pkt = _packet(args.packet)
+        if args.op == "ls":
+            print("\n".join(longjobs.lines(pkt)))
+            return 0
+        if args.op == "submit":
+            cmd = args.command[1:] if args.command[:1] == ["--"] else args.command
+            r = longjobs.submit(pkt, cmd, schema.parse_duration(args.time) if args.time else None,
+                                args.name, args.size, args.cpus, args.mem)
+            end = _time.monotonic() + args.wait
+            while r["state"] in (longjobs.QUEUED, longjobs.SUBMITTING) and not r.get("why") and \
+                    _time.monotonic() < end:
+                _time.sleep(0.5)
+                r = longjobs.find(pkt, r["id"]) or r
+            print("job %s (%s): %s%s\nlog: %s/log\nTo sleep until it ends: `resume: wait job %s`" % (
+                r["name"], r["id"], longjobs.state_text(r), " (%s job %s)" % (r["backend"], r["ref"])
+                if r.get("ref") else "", longjobs._dir(r), r["name"]))
+            return 1 if r["state"] == longjobs.ENDED and r["how"] == "refused" else 0
+        r = longjobs.find(pkt, args.name)
+        if r is None:
+            return _err("no job %s; `wpk job ls` lists them" % args.name)
+        if args.op == "cancel":
+            print("cancelling job %s" % r["name"] if longjobs.cancel(r, os.environ.get("USER"))
+                  else "job %s has ended: %s" % (r["name"], longjobs.state_text(r)))
+        elif args.op == "log":
+            print(longjobs.tail(r, args.lines))
+        else:
+            print("%s: %s" % (r["name"], longjobs.state_text(r)))
+            for s in longjobs.signals(r)[-5:]:
+                print("  %s: %s" % (s["t"], s["text"]))
+            print("  %s\n  in %s\n  log %s/log" % (longjobs.command(r), r["cwd"], longjobs._dir(r)))
+    except (longjobs.LongJobError, registry.LookupFailed, ValueError, OSError) as e:
+        return _err(str(e))
+    return 0
+
+
 def cmd_statusline(args) -> int:
     from . import statusline
     print(statusline.line(sys.stdin))
@@ -3486,6 +3531,34 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--list", action="store_true", help="list what is captured")
     p.add_argument("--drop", metavar="ID", help="drop an item")
     p.set_defaults(func=cmd_todo)
+
+    p = sub.add_parser("job", help="a long command that outlives the step; the packet sleeps on it",
+                       description="The command runs on whatever the project uses (this machine, "
+                       "SLURM or LSF). End the step with `resume: wait job <name>` (docs/long-jobs.md).")
+    jsub = p.add_subparsers(dest="op", metavar="<op>", required=True)
+    j = jsub.add_parser("submit", help="start a command: wpk job submit --time 6h -- make regress")
+    j.add_argument("--time", help="stop it after this long: 90m, 6h (required)")
+    j.add_argument("--name", help="what to wait for it by (default: the command's name)")
+    j.add_argument("--size", help="a size from config.toml")
+    j.add_argument("--cpus", type=int, help="cores, instead of the size's")
+    j.add_argument("--mem", help="memory, such as 8G, instead of the size's")
+    j.add_argument("--wait", type=float, default=45, metavar="S",
+                   help="wait up to S seconds to see it submitted (default 45)")
+    j.add_argument("--packet", help="the packet (default: the one you are in)")
+    j.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command")
+    for op, text in (("ls", "the packet's jobs"), ("status", "how one is doing"),
+                     ("log", "the end of its output"), ("cancel", "stop it")):
+        j = jsub.add_parser(op, help=text)
+        if op != "ls":
+            j.add_argument("name", help="its name or id")
+        if op == "log":
+            j.add_argument("-n", "--lines", type=int, default=40)
+        j.add_argument("--packet", help="the packet (default: the one you are in)")
+    j = jsub.add_parser("signal", help="from inside a job: tell the waiting packet something now")
+    j.add_argument("text")
+    j = jsub.add_parser("exec")             # what the batch system runs
+    j.add_argument("dir")
+    p.set_defaults(func=cmd_job)
 
     p = sub.add_parser("run", help="run a command as a job of the packet you are in",
                        description="Runs the command as usual (its output here, its exit "

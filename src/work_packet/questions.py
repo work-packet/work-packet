@@ -10,7 +10,8 @@ QUESTION_FIELDS = ("id", "q", "context", "premise", "recommend", "why", "choices
 PLAN_FIELDS = ("item", "to", "repo")
 TEXT_FIELDS = ("context", "premise", "why")        # optional prose that explains a question
 WEIGHTS = ("decide", "confirm")
-SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens", "sizes", "fund_usd")
+SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens", "sizes", "job_hours",
+             "job_cores", "fund_usd")
 FUND = "fund_usd"               # not a setting: money for the project's gate (funding.py)
 
 
@@ -132,7 +133,10 @@ def _validate_sets(sets, choices, w):
                              % ", ".join(SETS_KEYS)))
         out += [P("%s.%s" % (at, p.field), p.msg)
                 for p in schema._validate_limits({k: v for k, v in vals.items()
-                                                  if k in SETS_KEYS and k not in ("sizes", FUND)})]
+                                                  if k in SETS_KEYS and k not in (
+                                                      "sizes", "job_hours", "job_cores", FUND)})]
+        out += [P("%s.%s" % (at, p.field), p.msg) for p in schema._validate_project_sched(
+            {k: v for k, v in vals.items() if k in ("job_hours", "job_cores")})]
         v = vals.get(FUND)
         if FUND in vals and (isinstance(v, bool) or not isinstance(v, (int, float)) or v <= 0):
             out.append(P("%s.%s" % (at, FUND), "must be dollars, more than 0"))

@@ -599,6 +599,23 @@ class Dispatcher:
     def backend_down(self):
         return self.backoff_until is not None
 
+    # --- commands --------------------------------------------------------------
+
+    def commands(self):
+        """The long jobs (longjobs.py): start those asked for, look at the rest; the batch
+        system is asked no oftener than its poll interval. True if one has news."""
+        from .. import longjobs
+        due = time.monotonic() - self._cmd_at >= self.backend.poll_s
+        if due:
+            self._cmd_at = time.monotonic()
+        try:
+            return bool(longjobs.run(self.h, self.backend, self.cfg(), poll=due))
+        except Exception:               # noqa: BLE001: steps go on without them
+            log.exception("long jobs")
+            return False
+
+    _cmd_at = float("-inf")
+
     # --- loops ---------------------------------------------------------------
 
     def pass_once(self):
@@ -615,6 +632,7 @@ class Dispatcher:
         them all. Returns the Ran list."""
         ran, started = [], set()
         while True:
+            self.commands()
             ran += self.reap()
             subs = []
             if not stop() and (limit is None or len(started) < limit):
@@ -651,6 +669,8 @@ class Dispatcher:
                     want_fill = True           # a new reading may open or close gates
                 ended = self.reap()
                 counts["passes"] += 1
+                if self.commands():
+                    want_fill = True           # a packet may be waiting for it
                 if poked or ended or want_fill or time.monotonic() - last_fill > FALLBACK_S:
                     scheduler._sync_requests(self.h, background=True)
                     self._filled_at = self.now()
@@ -699,6 +719,9 @@ class Dispatcher:
             wait = min(wait, poll)
         elif recs:
             wait = min(wait, max(poll, IDE_POLL_S))
+        from .. import longjobs
+        if longjobs.live(self.h):
+            wait = min(wait, poll)
         if self.backoff_until is not None:
             wait = min(wait, max(0.5, self.backoff_until - self.now().timestamp()))
         for m in jobs.retries(self.h).values():
@@ -717,7 +740,9 @@ class Dispatcher:
         if self.backend.name != "local":
             return
         deadline = None if timeout is None else time.monotonic() + timeout
-        while self.backend.running() and not self.no_drain and (
+        from .. import longjobs
+        cmds = {r.get("ref") for r in longjobs.live(self.h)}    # these outlive wpkd
+        while set(self.backend.running()) - cmds and not self.no_drain and (
                 deadline is None or time.monotonic() < deadline):
             self.reap()
             time.sleep(0.05)

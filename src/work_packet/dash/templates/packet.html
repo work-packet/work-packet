@@ -221,6 +221,16 @@
   </section>
 </div>
 
+{% if p.long_jobs %}
+<h2 id="jobs">Jobs</h2>
+{% for r in p.long_jobs %}<details{{ " open" if r.on }}><summary><strong>{{ r.name }}</strong> · {{ r.text }} <span class="muted">· {{ r.cpus }} core{{ "s" if r.cpus != 1 }}{{ " on " ~ r.host if r.host }}{{ " · job " ~ r.ref if r.ref }}</span></summary>
+<p><code>{{ r.command }}</code></p>
+{% for s in r.said %}<p class="muted">{{ s.t }}: {{ s.text }}</p>{% endfor %}
+{% if r.tail %}<pre>{{ r.tail }}</pre>{% endif %}
+<p class="muted"><code>{{ r.dir }}/log</code></p>
+{% if r.on %}<form class="act" method="post" action="/p/{{ e.name|urlencode }}/{{ p.wpid }}/act"><input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="job" value="{{ r.id }}"><button class="go" name="action" value="cancel-job">Cancel job</button></form>{% endif %}
+</details>{% endfor %}
+{% endif %}
 {% if tk %}
 <h2 id="tokens">Tokens</h2>
 <div class="panel">

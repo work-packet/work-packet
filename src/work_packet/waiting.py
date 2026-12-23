@@ -5,7 +5,7 @@ prompt showed. A child the parent has not seen stop since then is news,
 and a ``SLEEPING`` parent with news is due now, whatever its ``wake_at``.
 
 A parent that slept with ``resume: wait ...`` has ``waiting_on`` (child
-WPIDs and ``request:<id>``) and ``wait_mode`` instead: it is due when all
+WPIDs, ``request:<id>`` and ``job:<id>``) and ``wait_mode`` instead: it is due when all
 (or any) of those have stopped or come back, and news alone does not wake it.
 """
 import os
@@ -75,6 +75,12 @@ def resolve(pkt, meta, targets, spawn_entries, pending_state):
                 return None, "wait request %s: no such request (state/requests/%s.md)" % (
                     rid, rid)
             out.append(t)
+        elif t == "jobs" or t.startswith("job:"):
+            from . import longjobs
+            got, why = longjobs.resolve(pkt, t)
+            if why:
+                return None, why
+            out += got
         elif t in names:
             out.append(names[t])
         else:
@@ -89,6 +95,9 @@ def _done(pkt, target):
         e = requests.get(pkt.wpid, target[len("request:"):])
         return e is not None and e["state"] in ("delivering", "delivered", "cancelled",
                                                 "refused")
+    if target.startswith("job:"):
+        from . import longjobs
+        return longjobs.done(pkt, target)
     try:
         m, _ = _sibling(pkt, target).load_status()
     except (OSError, frontmatter.FrontMatterError):
@@ -98,7 +107,12 @@ def _done(pkt, target):
 
 def satisfied(pkt, meta):
     """True when a ``resume: wait`` has what it waits on."""
-    done = [_done(pkt, t) for t in meta.get("waiting_on") or ()]
+    on = meta.get("waiting_on") or ()
+    if any(t.startswith("job:") for t in on):
+        from . import longjobs
+        if any(longjobs.spoke(pkt, t) for t in on if t.startswith("job:")):
+            return True                 # a job said something: worth a look, whatever the mode
+    done = [_done(pkt, t) for t in on]
     return any(done) if meta.get("wait_mode") == "any" else all(done)
 
 

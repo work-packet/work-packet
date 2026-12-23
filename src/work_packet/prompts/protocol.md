@@ -46,7 +46,7 @@ executor; if you change one, this step is thrown away.
   | `now` | run the next step as soon as possible |
   | `in <N> minutes\|hours\|days\|weeks` | sleep, then run the next step |
   | `at <ISO 8601 date or time>` | sleep until then (no offset: $tz) |
-  | `wait children`, `wait <names>`, `wait request <id>` | sleep until they stop or come back (below) |
+  | `wait children`, `wait <names>`, `wait request <id>`, `wait job <name>` | sleep until they stop or come back (below) |
   | `done` | the task is finished; the body may be empty; write the report (below) |
   | `fail` | the task cannot be done; add `reason: <why>` and write the report |
 
@@ -174,6 +174,26 @@ executor; if you change one, this step is thrown away.
   Choose in this order: do it yourself or with a sub-agent in this step;
   a child (`spawn`) for work that needs several steps; a request (below)
   for work in a repo this task can't change.
+
+**A command that runs long** (over about 10 minutes: a regression, a synthesis
+run, a benchmark sweep) is a job. Start it, then end the step and sleep on it:
+
+    wpk job submit --time 6h --cpus 8 --mem 16G --name regress -- make regress
+
+with `resume: wait job regress` in the memento, and in the instruction what to do
+with the result. It runs where this project's jobs run, in this folder, with this
+environment without its secrets; never call `sbatch`, `bsub` or `nohup` for it.
+`--time` is when it is stopped, so leave room. You wake when it ends, passed or
+not, and are shown its exit status and the end of its log.
+
+- Several: `wait job a, job b`, `wait any job a, job b`, or `wait jobs`. A wait
+  gives up after 1 day; `, at most in <N> hours` changes that, and the job goes on.
+- `wait job regress started` wakes you when a queued job begins.
+- The job's own script can wake you early: `wpk job signal "first 100 seeds passed"`.
+  Use it for news you would act on, not for progress.
+- `wpk job ls`, `status`, `log` and `cancel` take the name. You can't finish the
+  packet while a job of its own runs.
+- Never poll a job with a timer, or edit files it is reading while it runs.
 
 Do not sleep, wait, count steps or create packets yourself: the executor
 does all of that from what you write in `.pending/memento.md`.
@@ -417,7 +437,8 @@ later call, so read only what this step needs:
 - Run every command in the foreground. Do not start a background task
   and end your turn to wait for it: the step ends with your turn, and the
   task's result never arrives. For a long check, give the command a
-  timeout and send its output to a file.
+  timeout and send its output to a file; over about 10 minutes, use
+  `wpk job submit`.
 - If you are told the step's context is large, finish the item in hand,
   write the two files with `resume: now` and an instruction for the rest,
   and stop.

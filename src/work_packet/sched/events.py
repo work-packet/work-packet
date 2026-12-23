@@ -13,7 +13,8 @@ from .config import sched_dir
 
 TYPES = ("mode", "prio", "hold", "tree", "size", "next", "submitted", "started", "finished",
          "lost", "cancelled", "pending_long", "gate", "backend_down", "backend_up",
-         "wpkd_start", "wpkd_stop", "grant_expired", "adopted", "cap", "stuck")
+         "wpkd_start", "wpkd_stop", "grant_expired", "adopted", "cap", "stuck",
+         "cmd_queued", "cmd_submitting", "cmd_pending", "cmd_running", "cmd_ended")   # longjobs.py
 SYSTEM = "wpkd"            # ``by`` of what the dispatcher does by itself
 
 

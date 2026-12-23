@@ -420,9 +420,9 @@ def validate_status(meta, body=""):
         out.append(_err("children_seen", "must map child WPIDs to states"))
     on = meta.get("waiting_on")
     if "waiting_on" in meta and not (isinstance(on, list) and on and all(
-            isinstance(t, str) and (is_wpid(t) or t.startswith("request:")) for t in on)):
+            isinstance(t, str) and (is_wpid(t) or t.startswith(("request:", "job:"))) for t in on)):
         out.append(_err("waiting_on", "must be a non-empty list of child WPIDs and "
-                        "request:<id>"))
+                        "request:<id> or job:<id>"))
     if ("waiting_on" in meta) != ("wait_mode" in meta):
         out.append(_err("wait_mode", "set exactly when waiting_on is"))
     elif "wait_mode" in meta and meta["wait_mode"] not in ("all", "any"):
@@ -1370,7 +1370,8 @@ def _validate_setup(t):
     return out
 
 
-PROJECT_SCHED_KEYS = ("sizes", "weight", "max_cores")      # docs/scheduler.md §10
+PROJECT_SCHED_KEYS = ("sizes", "weight", "max_cores",      # docs/scheduler.md §10
+                      "job_hours", "job_cores")            # docs/long-jobs.md
 
 
 def _validate_project_sched(d):
@@ -1384,6 +1385,10 @@ def _validate_project_sched(d):
             out.append(_err("weight", "must be a number > 0"))
     if "max_cores" in d and not (is_int(d["max_cores"]) and d["max_cores"] >= 0):
         out.append(_err("max_cores", "must be a whole number >= 0 (0: no limit)"))
+    for k in ("job_hours", "job_cores"):
+        v = d.get(k, 1)
+        if isinstance(v, bool) or not isinstance(v, int if k == "job_cores" else (int, float)) or v <= 0:
+            out.append(_err(k, "must be a number > 0"))
     return out
 
 
