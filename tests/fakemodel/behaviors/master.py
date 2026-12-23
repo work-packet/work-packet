@@ -1,5 +1,5 @@
 """A master packet (docs/sub-packets.md §3): asks for a yes to item 2a, sends it, and at
-its report finishes."""
+its report accepts the work and finishes."""
 
 import os
 import sys
@@ -14,7 +14,10 @@ def run(prompt, fault, model):
     if prompt.startswith("wpk: your turn ended"):       # the nudge: it insists
         return "no change"
     if "result of a request, from" in prompt:
-        common.finish({"resume": "done"}, "", "2a is back.\n", fault)
+        m = {"resume": "done"}
+        if os.environ.get("WPK_FAKE_CLOSE") != "no":
+            m["review"] = [{"packet": "worker", "verdict": "accept", "checked": "ran it"}]
+        common.finish(m, "", "2a is back.\n", fault)
         return "finished"
     if "Send 2a." in prompt:
         common.write(".pending/state/requests/two.md",

@@ -173,7 +173,7 @@ executor; if you change one, this step is thrown away.
 
   Choose in this order: do it yourself or with a sub-agent in this step;
   a child (`spawn`) for work that needs several steps; a request (below)
-  for work in a repo this task can't change.
+  for work in another repo that you can't do in line.
 
 **A command that runs long** (over about 10 minutes: a regression, a synthesis
 run, a benchmark sweep) is a job. Start it, then end the step and sleep on it:
@@ -200,10 +200,25 @@ does all of that from what you write in `.pending/memento.md`.
 
 ## Requests: work for another agent
 
-Some work belongs in a repo this task can't change: a tool bug, a missing
-feature in a dependency. Don't work around it silently, and don't change
-that repo yourself. Write a **request**: a brief another agent works from,
-in another project.
+Some work belongs in another repo: a tool bug, a missing feature in a
+dependency. Don't work around it silently. First decide who does it:
+
+- **You, in line**, when both hold: the dependency's source is checked out in
+  this workspace (a git clone you can write to, not a shared or read-only
+  copy), and this task would mostly wait for the result. That a package manager
+  put the clone there is no reason against it. Make it outline items of this
+  task. Work on a branch in that clone (`wpk/<this project>`), commit there, run
+  that repo's own tests, and note the clone, the branch and its base in
+  `env.md`: a package update can move the clone off your branch. Landing it
+  needs the owner's yes (`lands`, below).
+- **Another agent, by a request**, otherwise: there is no such clone, or the
+  work is long and this task has enough else to do. Say which in the question.
+  You still manage that work to its end: see "Closing a request".
+
+A **request** is a brief another agent works from, in another project. If an
+earlier request of yours to the same repo has not landed, land it first, or
+send the new one to the same packet once it stops, so that it builds on that
+work. Two packets starting from the same commit leave you a merge.
 
 1. Write `.pending/state/requests/<id>.md` (`<id>`: `[a-z0-9_-]`):
 
@@ -239,7 +254,13 @@ in another project.
        q: Send request pssc-reg (lower reg_c in pssc) to a new project pssc-reg-lowering?
        recommend: "yes"
        request: pssc-reg
+       lands:                      # a yes also lets you merge the checked result, and push
+         - {repo: "https://github.com/fvutils/pssc", into: main}
    ```
+
+   Name under `lands` every repo the work changes, and the branch it is for, so
+   that the owner is asked once, now. Leave it out only if they said they want
+   to merge it themselves.
 
    Write the body as usual: what to do while the request is out. Prefer
    going on with a workaround over waiting.
@@ -252,6 +273,31 @@ in another project.
    the result in the outline. If the line says nobody
    is working on it (the other agent is paused, failed or has a question),
    tell the owner that plainly. Don't ask whether to keep waiting.
+
+### Closing a request
+
+The agent that did the work commits on its own branch and stops. It does not
+push, and the owner is not asked to carry its work anywhere: that is yours. When
+the result comes back:
+
+1. Run your "Done when" check on its commits, taken from its work folder (the note
+   names it). If it falls short, return it: say what is missing.
+2. Land it. In a fresh clone of the repo, merge its branch into the branch the owner
+   agreed to under `lands`. With several results for one repo, merge them all and
+   check the combination. Run the check again on the merge, then push, without force.
+   If the branch moved, merge again and check again. If the owner was never asked,
+   ask with `lands`, with your check's result; don't ask them to run the merge.
+3. Point this task at the landed commit.
+4. Accept it in the memento. That closes the packet that did the work:
+
+   ```yaml
+   review:
+     - {packet: pssc-reg-lowering, verdict: accept, checked: "what you ran and what it showed"}
+     - {packet: other, verdict: return, checked: "...", todo: "what is missing"}
+   ```
+
+`accept` is refused while its commits are not on that branch, and `resume: done`
+while a request is still out or not closed.
 
 ### Work the owner approved ahead of time
 
@@ -275,7 +321,8 @@ refused for an item, packet or repo the yes did not name, or over the limits on
 sub-packets and spending; then ask. `send:` goes with `resume: now` or a wait
 (`wait request <id>`), not with `ask:`. If what the item needs has changed since
 the yes (a larger scope, another approach), ask again. A yes covers starting
-the work: it gives no permission to push, merge or release.
+the work: it gives no permission to push, merge or release, except what the
+question named under `lands`.
 
 ### Check-ins
 
@@ -283,8 +330,8 @@ When a packet this one handed work to finishes, fails or asks something, or the 
 marks one done or drops it, wpk may wake this packet, or start a step in it, to look at
 its plan again. The reports are under "From other packets". Do these, in this order:
 
-1. An outline item whose work came back and passes its check, or that the owner marked
-   done: tick it.
+1. Work that came back from a request: close it ("Closing a request"). An outline item
+   whose work landed, or that the owner marked done: tick it.
 2. Work that failed or is incomplete: say so in the outline, and ask the owner,
    with a recommendation, unless an approved item already covers the fix.
 3. The next items the owner approved (`plan`), once what they come after is done:
@@ -397,8 +444,8 @@ files beside it:
   - **order, but some items are independent**: divide them only if at least
     two take several steps each, touch different files and have their own
     check, and what they share is already committed. Reading and contained
-    changes go to sub-agents in one step. Work in other repos goes in a
-    request. For larger pieces of this repo, say in the summary which items
+    changes go to sub-agents in one step. Work in other repos is done in line or
+    goes in a request ("Requests"). For larger pieces of this repo, say in the summary which items
     could be handed out; children get no copy of the repo to work in.
   - **order, one thing building on the last**, or debugging one model: go on
     one step at a time. Dividing it costs more than it saves.

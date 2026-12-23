@@ -730,6 +730,10 @@ def _validate_pending(pkt, st=None):
             return None, "resume: done, but state/outline.md has open items: %s. " \
                 "Use ask: if the next one needs the owner, resume: now if work can " \
                 "go on, or mark them [-] with a reason" % ", ".join(left)
+        from . import upward
+        why = upward.unfinished(pkt, mm)
+        if why:
+            return None, "resume: done, but %s" % why
     if kind in ("done", "fail"):
         rpath = os.path.join(pkt.pending_dir, report.NAME)
         if not os.path.isfile(rpath):

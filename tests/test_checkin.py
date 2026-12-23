@@ -366,10 +366,15 @@ def test_approve_send_and_hear_back_through_real_steps(fam, fake, monkeypatch):
     _stop("worker")
     scheduler._sync_requests(None)
     assert _state("boss") == "RUNNABLE" and len(_queued()) == 1
+    monkeypatch.setenv("WPK_FAKE_CLOSE", "no")              # it leaves the work lying
+    out = executor.step(boss.path)
+    assert out.code == executor.FAILED and "the work of worker is not closed" in out.msg
+    monkeypatch.delenv("WPK_FAKE_CLOSE")
     assert executor.step(boss.path).code == 0
     assert _state("boss") == "COMPLETED" and _queued() == []
     scheduler._sync_requests(None)
     assert _state("boss") == "COMPLETED"
+    assert _root("worker").load_status()[0]["lifecycle"] == "done"
 
 
 def test_a_send_waits_for_a_busy_packet_and_a_refusal_is_told(fam, monkeypatch):

@@ -293,3 +293,49 @@ the active item, and `instruct-plan-only.md` asks for an order, not for what dep
 
 M8 phases 2 and 3 would be a good pilot for worktree children; the pilot is still open in
 `parallel-packets-research.md`.
+
+## 9. The packet that asks manages the work to its end
+
+Asked 2026-12-23. **Built on branch `sub-packet-lifecycle`; not installed. No real packet has used it yet.**
+
+### What happened: fw-axi-dma and Zuspec synth
+
+fw-axi-dma sent two requests for the same repo, zuspec-synth, to two new packets. Times are UTC, 2026-12-23.
+
+| Time | What | Asked of the owner |
+|---|---|---|
+| 04:37 | zuspec-synth-put-hang starts, from main `3055307` | send it? |
+| 05:51 | it is finished, and stops | push its branch? |
+| 05:58 | zuspec-synth-joins starts, from the same `3055307`, without the first fix; fw-axi-dma goes to sleep | send it? |
+| 06:36 | it is finished, and stops until 16:14 | push its branches? |
+| 06:57 | fw-axi-dma has cloned both from their folders, merged them and tested the result | how to combine them? It recommended "I merge to main" |
+| 16:14 | fw-axi-dma finds nothing merged, and stops again | have you merged? |
+| 16:29 | told to do it itself if needed, its step does; the merges are on main 17 seconds after the answer | |
+
+Six questions, four of them about carrying commits from one packet to another. The causes:
+
+1. The protocol said "don't change that repo yourself", so work that could be done in line had to be sent out.
+   fw-axi-dma has a writable clone of zuspec-synth, and for the second request it only waited.
+2. Nobody owned the landing. The brief said what "done" is, not which branch the work is for or who merges it.
+3. Each sub asked to push, although the parent could and did read its folder.
+4. A parent could accept a sub's work only in a managed project with a funded gate. Both subs stayed on the board as yours to review.
+
+### The rule
+
+- **In line first**, when the dependency's source is a writable clone in the workspace and the packet would mostly wait.
+- **Otherwise a request, managed by the packet that sent it.** The sub commits on its branch and stops. It does not push, and does
+  not ask you to. The parent checks the work, merges it (several results together), checks again, pushes, and closes the sub, or
+  sends it back.
+- **You are asked once, when the request is sent.** `lands: [{repo, into}]` on that question shows what a yes allows. A later
+  no takes it back. A question the task itself raises still comes to you.
+
+### What wpk checks (`landing.py`, `upward.py`)
+
+- `review: accept` is refused while the sub's commits are not on `origin/<into>`, or if you were never asked. A rebase or
+  cherry-pick counts; several commits squashed into one do not, and then the parent has to ask.
+- `resume: done` is refused while a request is out or its packet is not closed.
+- The board shows finished work as the parent's for 24 hours, then as yours.
+- Requests sent before this was installed hold nobody up, but their packets can be closed the same way.
+
+**Not enforced:** in line or request, and where a step pushes, are instructions in `protocol.md`. The push guard (§5) still applies.
+Packets made by `wpk start` (dispatch) keep their own delivery; this is for requests.

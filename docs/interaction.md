@@ -57,6 +57,7 @@ Once answered: start item 0a in state/outline.md. ...
 | `kind` | one word | no | what it is about (`interface`, `test`, `release`, ...), so answers can be compared over time |
 | `grants` | list of tool strings | no | answering yes (`yes`, `y`, `true`, `ok`, `approve`, `grant`) runs `wpk allow` for these tools before the hand-off |
 | `request` | name | no | answering yes sends the request `state/requests/<name>.md` before the hand-off (docs/delegation.md §3); the brief must exist when the step commits |
+| `lands` | list of `{repo, into}` | no | answering yes lets the packet merge checked work into branch `into` of `repo`, and push, without asking again (docs/sub-packets.md §9); not with `choices` or `weight: confirm` |
 | `sets` | mapping | no | project settings the answer applies before the hand-off, with `wpk set` and a `config` record. `{key: value}` applies on a yes; `{choice: {key: value}}`, where every key is one of `choices`, applies when that choice is the answer (case ignored). Keys: `step_budget_usd`, `step_timeout`, `step_context_tokens`. An answer that would set `step_budget_usd` over `max_step_budget_usd` (`config.toml`, default 10.00) is refused, and nothing is applied |
 | `plan` | list of `{item, to, repo}` | no | a yes lets later steps send these plan items to those packets without asking again (docs/sub-packets.md §3); not with `choices` |
 

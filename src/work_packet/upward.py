@@ -17,6 +17,10 @@ owner's: permissions, money, settings, new work. The rest is the charter's to sa
 Until ``with_parent`` in the sub's status.md, the board says its parent has it. After
 that, or once the parent has looked and not answered, it is the owner's as before. The
 owner can act at any time; nothing here waits for them or stops them.
+
+Outside a managed project a packet still reviews one kind of work: what came back from a
+request it sent (``delegates``). It lands that work and closes the packet that did it
+(``landing.py``, docs/sub-packets.md §9), so the owner does not carry it from one to the other.
 """
 
 import json
@@ -32,7 +36,8 @@ BY = "parent:"                          # a journal record's ``by``: parent:<pac
 REVIEW_H, ANSWER_H = 24, 1
 MAX_RETURNS = 2                         # of one packet, before the owner looks
 QUOTE_MIN = 20
-OWNERS = (("grants", "it gives a permission"), ("sets", "it changes settings or money"),
+OWNERS = (("grants", "it gives a permission"), ("lands", "it allows a push"),
+          ("sets", "it changes settings or money"),
           ("plan", "it starts new work"), ("request", "it starts new work"))
 log = logging.getLogger("wpk.upward")
 
@@ -60,6 +65,61 @@ def acts_for_owner(entry, h=None):
     return top
 
 
+def delegates(entry, h=None, managed=False):
+    """``{sub's name: request}``: the sub-packets still on the batch that a request of
+    ``entry`` gave them. ``managed``: only requests sent since the requester closes them."""
+    from . import requests
+    subs = {e["root"]: e for e in lineage.subs(entry, h)}
+    out = {}
+    for r in requests.entries(h, wpid=entry["root"]):
+        e = subs.get((r.get("to") or {}).get("wpid"))
+        if e is None or r["from"]["wpid"] != entry["root"] or \
+                r["state"] not in ("open", "delivering", "delivered") or \
+                managed and not r.get("managed"):
+            continue
+        if executor.batch_of(journal.read(_root(e).journal_path).records) == \
+                r["to"].get("batch", 1):
+            out[e["name"]] = r
+    return out
+
+
+def _open(name, h=None):
+    """The root status of a sub that is not done or dropped, else None."""
+    e = registry.get(name, h)
+    try:
+        m = _root(e).load_status()[0] if e else None
+    except (OSError, frontmatter.FrontMatterError):
+        return None
+    return m if m and m.get("lifecycle") not in ("done", "dropped") else None
+
+
+def to_close(pkt, h=None):
+    """The sub-packets whose finished work ``pkt`` has still to accept or return."""
+    e = decisions.entry_of(pkt, h)
+    if e is None or pkt.wpid != e["root"]:
+        return []
+    return sorted(n for n in delegates(e, h, managed=True)
+                  if (_open(n, h) or {}).get("state") == "COMPLETED")
+
+
+def unfinished(pkt, mm, h=None):
+    """Why ``pkt`` may not finish yet: work it sent out that it has not closed, or None."""
+    e = decisions.entry_of(pkt, h)
+    if e is None or pkt.wpid != e["root"]:
+        return None
+    says = {x["packet"]: x["verdict"] for x in mm.get("review") or ()}
+    for n in sorted(delegates(e, h, managed=True)):
+        m = _open(n, h)
+        if m is None or says.get(n) == "accept":
+            continue
+        if says.get(n) == "return" or m.get("state") != "COMPLETED":
+            return "%s, which works on a request of this packet, has not finished: wait for it, " \
+                "or ask the owner what to do with it" % n
+        return "the work of %s is not closed: check it, land it, and accept or return it with " \
+            "`review:`" % n
+    return None
+
+
 def owners(q):
     """Why only the owner may answer ``q``, or None."""
     return next((why for k, why in OWNERS if q.get(k)), None)
@@ -74,9 +134,13 @@ def until(pkt, state, h=None):
     if e is None or pkt.wpid != e["root"]:
         return None
     p = lineage.parent(e, h)
-    if p is None or acts_for_owner(p, h) is None or checkin.mode(p, h) == "note" or \
-            checkin.over(p, h=h):
+    if p is None or checkin.mode(p, h) == "note" or checkin.over(p, h=h):
         return None
+    if acts_for_owner(p, h) is None:
+        from . import ptree
+        if state != "COMPLETED" or ptree.held(p, h) or \
+                e["name"] not in delegates(p, h, managed=True):
+            return None
     m = _root(p).load_status()[0]
     if m.get("lifecycle") in ("done", "dropped") or m.get("state") in ("FAILED", "PAUSED") and \
             m.get("reason") != schema.REASON_SETUP or executor.taken_by(m):
@@ -119,12 +183,14 @@ def sources(top):
 
 def refusal(entry, review=(), answer=(), h=None):
     """Why ``entry``'s step may not decide these, or None."""
-    top = acts_for_owner(entry, h)
-    if top is None:
+    from . import ptree
+    top, asked = acts_for_owner(entry, h), delegates(entry, h) if review else {}
+    if top is None and (answer or ptree.held(entry, h) or
+                        any(x["packet"] not in asked for x in review or ())):
         return "only the owner decides this: the packet is not in a managed project with a " \
-            "funded gate, or the project is on hold"
+            "funded gate and did not ask for this work, or the project is on hold"
     subs = {e["name"]: e for e in lineage.subs(entry, h)}
-    since = funding.grants(top)[0]["t"]
+    since = funding.grants(top)[0]["t"] if top else ""
     for x in list(review or ()) + list(answer or ()):
         if x["packet"] not in subs:
             return "%s is not a sub-packet of this one" % x["packet"]
@@ -133,7 +199,7 @@ def refusal(entry, review=(), answer=(), h=None):
         m = pkt.load_status()[0]
         if m.get("state") != "COMPLETED" or m.get("lifecycle") in ("done", "dropped"):
             return "%s is not finished and waiting for a review" % x["packet"]
-        if (m.get("stopped") or m.get("updated") or "") < since:
+        if x["packet"] not in asked and (m.get("stopped") or m.get("updated") or "") < since:
             return "%s finished before the first gate was funded: it is the owner's to " \
                 "review" % x["packet"]
         if x["verdict"] == "return" and _returns(pkt) >= MAX_RETURNS:
@@ -168,7 +234,17 @@ def of_step(pkt, mm, h=None):
     e = decisions.entry_of(pkt, h)
     if e is None or pkt.wpid != e["root"]:
         return "only a project's root packet may decide for its sub-packets"
-    return refusal(e, mm.get("review"), mm.get("answer"), h)
+    why = refusal(e, mm.get("review"), mm.get("answer"), h)
+    if why:
+        return why
+    from . import landing               # here only: ``run`` must not wait for a git server
+    asked = delegates(e, h)
+    for x in mm.get("review") or ():
+        if x["verdict"] == "accept" and x["packet"] in asked:
+            why = landing.unlanded(pkt, _root(registry.get(x["packet"], h)))
+            if why:
+                return "%s: %s" % (x["packet"], why)
+    return None
 
 
 # --- carrying it out ------------------------------------------------------------------------

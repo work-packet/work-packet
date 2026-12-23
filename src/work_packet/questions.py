@@ -6,8 +6,9 @@ from . import schema
 
 YES = ("yes", "y", "true", "ok", "approve", "approved", "grant", "granted")
 QUESTION_FIELDS = ("id", "q", "context", "premise", "recommend", "why", "choices", "tradeoffs",
-                   "weight", "grants", "request", "sets", "plan", "kind")
+                   "weight", "grants", "request", "sets", "plan", "lands", "kind")
 PLAN_FIELDS = ("item", "to", "repo")
+LAND_FIELDS = ("repo", "into")
 TEXT_FIELDS = ("context", "premise", "why")        # optional prose that explains a question
 WEIGHTS = ("decide", "confirm")
 SETS_KEYS = ("step_budget_usd", "step_timeout", "step_context_tokens", "sizes", "job_hours",
@@ -66,6 +67,32 @@ def validate(ask):
             out += _validate_plan(q["plan"], w + ".plan")
             if q.get("choices"):
                 out.append(P(w + ".plan", "goes with a yes-or-no question, without choices"))
+        if "lands" in q:
+            out += _validate_lands(q["lands"], w + ".lands")
+            if q.get("choices"):
+                out.append(P(w + ".lands", "goes with a yes-or-no question, without choices"))
+            if q.get("weight") == "confirm":
+                out.append(P(w + ".weight", "a push to a shared branch is a decision, not "
+                             "something to confirm"))
+    return out
+
+
+def _validate_lands(lands, w):
+    """``lands``: the branches a yes lets this packet merge checked work into, and push:
+    ``[{repo, into}]`` (``landing.py``)."""
+    P = schema.Problem
+    if not isinstance(lands, list) or not lands:
+        return [P(w, "must be a list of {repo, into}")]
+    out = []
+    for i, x in enumerate(lands):
+        at = "%s[%d]" % (w, i)
+        if not isinstance(x, dict):
+            out.append(P(at, "must be a mapping with repo and into"))
+            continue
+        out += [P("%s.%s" % (at, k), "unknown key") for k in x if k not in LAND_FIELDS]
+        for k, what in (("repo", "the repo's URL"), ("into", "the branch, such as main")):
+            if not (isinstance(x.get(k), str) and x[k].strip()):
+                out.append(P("%s.%s" % (at, k), "required; " + what))
     return out
 
 
@@ -154,14 +181,15 @@ def _text(v):
 
 def normalise(ask):
     """``ask:`` as a list of ``{id, q, context, premise, recommend, why, choices, tradeoffs,
-    weight, grants, request, sets, plan, kind}``; [] for None. ``sets`` becomes ``{answer: {key:
+    weight, grants, request, sets, plan, lands, kind}``; [] for None. ``sets`` becomes ``{answer: {key:
     value}}``, with ``"yes"`` for a plain mapping."""
     if ask is None:
         return []
     if isinstance(ask, str):
         return [{"id": "q1", "q": " ".join(ask.split()), "context": None, "premise": None,
                  "recommend": None, "why": None, "choices": [], "tradeoffs": {},
-                 "weight": "decide", "grants": [], "request": None, "sets": {}, "plan": [], "kind": None}]
+                 "weight": "decide", "grants": [], "request": None, "sets": {}, "plan": [], "lands": [],
+                 "kind": None}]
     return [{"id": q["id"], "q": q["q"].strip(),
              **{k: (q.get(k) or "").strip() or None for k in TEXT_FIELDS},
              "recommend": _text(q.get("recommend")),
@@ -172,6 +200,7 @@ def normalise(ask):
              "plan": [{"item": str(x["item"]).strip(), "to": x["to"],
                        "repo": [r.strip() for r in x.get("repo") or ()]}
                       for x in q.get("plan") or ()],
+             "lands": [{k: x[k].strip() for k in LAND_FIELDS} for x in q.get("lands") or ()],
              "kind": q.get("kind")}
             for q in ask]
 
@@ -261,6 +290,14 @@ def describe_plan(q):
         for x in q["plan"])
 
 
+def describe_lands(q):
+    """What a yes to ``lands`` lets the packet do, for the owner; "" without one."""
+    if not q.get("lands"):
+        return ""
+    return "yes lets it merge the work once checked, and push, without asking again: %s" % \
+        "; ".join("%s into %s" % (x["repo"], x["into"]) for x in q["lands"])
+
+
 def gate(qs, answers):
     """The gate a yes with ``fund_usd`` pays for: the question's id."""
     for q in qs:
@@ -306,6 +343,8 @@ def as_text(q):
         extra.append(describe_sets(q))
     if q.get("plan"):
         extra.append(describe_plan(q))
+    if q.get("lands"):
+        extra.append(describe_lands(q))
     if q.get("request"):
         extra.append("yes sends request %s (state/requests/%s.md)" % (q["request"], q["request"]))
     if extra:

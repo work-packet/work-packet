@@ -12,6 +12,10 @@ brief, the owner approves sending it, `wpk` gives it to a packet in another
 project, and when that packet finishes, its outcome comes back to the requester
 as a note.
 
+**Changed 2026-12-23:** the packet that asks also manages the work to its end: it checks,
+merges, pushes and closes it (docs/sub-packets.md §9). When the dependency's source is
+checked out in its workspace and it would only wait, it does the work in line instead.
+
 ## 1. How it fits with what exists
 
 | Mechanism | Who does the work | Where the result goes |

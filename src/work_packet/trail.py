@@ -117,7 +117,7 @@ def _answers(name, w, recs):
                    "general": q["id"] in (r.get("general") or ()),
                    "how": decisions.answered(q, a, r.get("taken") or ()) if a else "left blank",
                    "starts_work": bool(q.get("request") or q.get("plan")),
-                   "grants": bool(q.get("grants")), "sets": bool(q.get("sets"))}
+                   "grants": bool(q.get("grants") or q.get("lands")), "sets": bool(q.get("sets"))}
         asked = None
 
 

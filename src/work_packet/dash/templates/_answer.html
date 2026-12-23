@@ -65,6 +65,7 @@
     {% if q.recommend %}Recommends: <strong>{{ q.recommend }}</strong>{{ " because " ~ q.why if q.why }}.{% endif %}
     {% if q.grants %}A yes allows {% for t in q.grants %}<code>{{ t }}</code>{{ ", " if not loop.last }}{% endfor %}.{% endif %}
     {% if q.plan %}A yes lets it start these without asking again: {% for x in q.plan %}<code>{{ x.item }}</code> in {{ x.to }}{{ " (from " ~ x.repo|join(", ") ~ ")" if x.repo }}{{ "; " if not loop.last }}{% endfor %}.{% endif %}
+    {% if q.lands %}A yes lets it merge the work once checked, and push, without asking again: {% for x in q.lands %}<code>{{ x.repo }}</code> into <code>{{ x.into }}</code>{{ "; " if not loop.last }}{% endfor %}.{% endif %}
     {% for w, vals in (q.sets or {}).items() %}{{ "A yes" if w == "yes" and w not in q.choices else "“" ~ w ~ "”" }} sets {% for k, v in vals.items() %}<code>{{ k }} {{ v }}</code>{{ ", " if not loop.last }}{% endfor %}.{% endfor %}
   </div>
 </div>

@@ -99,7 +99,11 @@ def instruction(meta, body, project, wpid):
             "finished, your completion report goes back to them, and they work from "
             "it without seeing anything else you did. So make the report's outcome and "
             "deliverables say exactly what changed and where: the repo, the branch and "
-            "the commit, and how to check it.\n\n%s\n" % (
+            "the commit, and how to check it.\n\nThey manage this work to the end: they check "
+            "it, merge it, push it and close this packet, or send it back. So commit on your "
+            "branch and finish. Do not push or merge, and do not ask the owner to: they take "
+            "the commits from your work folder. Ask the owner only what the task itself leaves "
+            "open.\n\n%s\n" % (
                 meta["title"].strip(), wpid[:8], project, body.strip()))
 
 
@@ -201,6 +205,8 @@ def send(pkt, rid, to=None, path=None, external=None, by=None, h=None, force=Fal
          "from": {"project": pname, "wpid": pkt.wpid, "path": pkt.path},
          "to": {"external": external} if external else {"project": to},
          "sent": _ts(), "by": by, "state": "sending"}
+    if not external:
+        e["managed"] = True             # the requester closes it (upward.py)
     if auto:
         e["auto"] = True
     _save(e, h)
@@ -444,6 +450,8 @@ def _result_text(e, state, rep):
             os.path.join(work, n) for n in sorted(os.listdir(work))))
     lines.append("Before relying on it, run the check under \"Done when\" in "
                  "state/requests/%s.md." % e["id"])
+    if e.get("managed"):
+        lines.append("Landing it and closing that packet are yours: see \"Requests\".")
     return "\n".join(lines)
 
 
@@ -656,4 +664,13 @@ def section(wpid, h=None):
            "Work this task handed to another agent (state/requests/). A result comes "
            "back under \"From other packets\".", ""]
     out += ["- " + describe(e) for e in es]
+    from . import landing, upward
+    me = Packet(es[0]["from"]["path"])
+    todo, may = upward.to_close(me, h), landing.section(me)
+    if todo:
+        out += ["", "**Yours to close:** %s. Check the work, land it and accept it, or return it, "
+                "with `review:` (\"Closing a request\" in the protocol). `resume: done` is refused "
+                "until then." % ", ".join("`%s`" % n for n in todo)]
+    if may:
+        out += ["", may.rstrip()]
     return "\n".join(out) + "\n\n"
