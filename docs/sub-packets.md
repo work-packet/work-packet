@@ -297,7 +297,7 @@ M8 phases 2 and 3 would be a good pilot for worktree children; the pilot is stil
 
 ## 9. The packet that asks manages the work to its end
 
-Asked 2026-12-23. **Built on branch `sub-packet-lifecycle`; not installed. No real packet has used it yet.**
+Asked 2026-12-23. **Built and installed 2026-12-23 (`df4dd20`).** No real packet has landed a repo change through it yet.
 
 ### What happened: fw-axi-dma and Zuspec synth
 
@@ -343,8 +343,8 @@ Packets made by `wpk start` (dispatch) keep their own delivery; this is for requ
 
 ## 10. A request's packet is kept in the packet that asked
 
-Asked 2026-12-23: a request should not add an unrelated packet to the boards. **Built on branch `sub-packet-lifecycle`;
-not installed. No real packet has used it yet.**
+Asked 2026-12-23: a request should not add an unrelated packet to the boards. **Built and installed
+2026-12-23 (`ce58c41`).** Tried once on the live server, with a small request that had no repo to merge.
 
 - **Stored** in `<packet>/.wpk/subs/<name>/` (a packet without `.wpk/`: `<packet>/subs/<name>/`). Its registry entry says
   `within = "<the parent's root WPID>"`, so it is scheduled, logged and costed like any packet.
