@@ -6,7 +6,7 @@ from typing import Optional
 
 from .. import schema, scheduler
 from ..project import ProjectError, load_project
-from . import classes
+from . import classes, compute
 from .config import Size, allowed_sizes, size as size_of
 
 
@@ -84,7 +84,7 @@ def choose_size(cfg, proj, wpid, next_size):
     return s, "default", notes
 
 
-def build(entries, cfg, now, projs=None):
+def build(entries, cfg, now, projs=None, h=None):
     """Every due packet as an Item (leased ones are left out, as by ``scheduler.due``)."""
     projs = projs if projs is not None else projects(entries, cfg)
     age_after = schema.parse_duration(cfg["age_after"])
@@ -96,7 +96,15 @@ def build(entries, cfg, now, projs=None):
             waited = max(0.0, (now - schema.parse_timestamp(d.due)).total_seconds())
         except ValueError:
             waited = 0.0
+        rec = compute.load(d.wpid, h)
         sz, sz_from, notes = choose_size(cfg, proj, d.wpid, d.next_size)
+        if sz_from == "memento" and compute.is_idle(rec):
+            usual, usual_from, _ = choose_size(cfg, proj, d.wpid, None)
+            if usual.cpus < sz.cpus:
+                notes.append("asked for %s, but its last %d steps hardly used their CPUs"
+                             % (sz.name, compute.IDLE_STEPS))
+                sz, sz_from = usual, usual_from
+        sz = compute.with_memory(sz, cfg, rec, d.next_mem)
         out.append(Item(project=d.project, wpid=d.wpid, path=d.path, state=d.state, due=d.due,
                         cls=cls, cls_from=where, aged=classes.aged(cls, waited, age_after),
                         size=sz, size_from=sz_from,

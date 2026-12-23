@@ -12,7 +12,7 @@ from datetime import timedelta
 
 from .. import clock, credentials, frontmatter, registry, schema, scheduler
 from ..packet import Packet
-from . import authz, capacity, control, events, gates, jobs, queue
+from . import authz, capacity, compute, control, events, gates, jobs, queue
 from . import config as sconfig
 from .backends import DONE, LOST, PENDING, RUNNING, BackendError, Task
 from .backends import get as get_backend
@@ -182,7 +182,8 @@ class Dispatcher:
                     r.host = st.host or r.host
                     jobs.save(r, self.h)
                     events.append("started", h=self.h, job=r.id, project=r.project,
-                                  wpid=r.wpid, step=r.step, size=r.size, host=r.host)
+                                  wpid=r.wpid, step=r.step, size=r.size, host=r.host,
+                                  started=r.started)     # t is when wpkd saw it
                 elif st.host and st.host != r.host:     # the nodes can come after the state
                     r.host = st.host
                     jobs.save(r, self.h)
@@ -255,11 +256,13 @@ class Dispatcher:
         low = bool(st.cpu_s is not None and wall and r.cpus > 1 and wall > 60 and
                    st.cpu_s < LOW_CPU * r.cpus * wall)
         msg = _last_line(r.log) if r.log else ""
+        used = self._compute(r, st, wall) if r.kind == "step" and st.state != LOST else {}
         events.append("finished", h=self.h, job=r.id, kind=r.kind, project=r.project,
                       wpid=r.wpid, step=r.step, size=r.size, cpus=r.cpus, code=st.code,
                       host=st.host or r.host,
                       submitted=r.submitted, started=started, end=_ts(now), wall_s=wall,
                       cpu_s=st.cpu_s, low_cpu=low or None, cancelled=r.cancel_why,
+                      mem_mb=r.mem_mb or None, peak_mb=st.peak_mb, cmd_s=used.get("cmd_s"),
                       lost=st.reason if lost else None, how=st.reason if not lost else None)
         if r.kind == "ide":
             # Closed, idle or out of time: asked for again when someone opens it, not
@@ -299,6 +302,26 @@ class Dispatcher:
         except Exception:                # noqa: BLE001: a report never stops the pool
             log.exception("report failed")
         return ran
+
+    def _compute(self, r, st, wall):
+        """Note what a step's job had and used, for the packet's next one
+        (compute.py). Returns the job's figures; {} if it did not run the step."""
+        from ..executor import LEASED
+        if st.code == LEASED or st.code in STUCK_CODES:
+            return {}
+        try:
+            job = {"step": r.step, "size": r.size, "cpus": r.cpus, "mem_mb": r.mem_mb,
+                   "wall_s": wall, "cpu_s": st.cpu_s, "peak_mb": st.peak_mb,
+                   "oom": st.reason == compute.OOM}
+            if r.step is not None:
+                job.update(compute.command_times(
+                    os.path.join(Packet(r.path).step_dir(r.step), "transcript.jsonl")))
+            compute.save(r.wpid, compute.ended(compute.load(r.wpid, self.h), job, self.cfg()),
+                         self.h)
+            return job
+        except Exception:                # noqa: BLE001: figures never stop the pool
+            log.exception("the compute of %s step %s", r.project, r.step)
+            return {}
 
     def _stuck(self, r, code, msg, lost):
         """A step job that ended before ``wpk step`` could run the step leaves
@@ -366,7 +389,7 @@ class Dispatcher:
         now = now or self.now()
         es = self.entries()
         projs = projs if projs is not None else queue.projects(es, cfg)
-        items = queue.build(es, cfg, now, projs)
+        items = queue.build(es, cfg, now, projs, self.h)
         recs = jobs.all(self.h)
         ctx = gates.Ctx(cfg=cfg, now=now, mode=control.read_mode(self.h, cfg),
                         limits=sconfig.pool_limits(cfg, self.h, now, jobs=self.jobs),

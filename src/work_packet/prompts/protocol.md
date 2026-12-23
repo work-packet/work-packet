@@ -62,7 +62,19 @@ executor; if you change one, this step is thrown away.
   only labels the step's cost; leave it out when there is no plan.
 
   If the step prompt lists "Job sizes", `size: <name>` gives the next
-  step a job of that size, for that step only.
+  step a job of that size, for that step only. Better, say what the next
+  step can use, and wpk picks the job:
+
+  ```yaml
+  compute: {cpus: 8, mem: 16G, why: "6 independent simulations, about 2 GB each"}
+  ```
+
+  `cpus` is how many it will keep busy, not how many would be nice: a
+  single-threaded command uses 1. `mem` is for everything it runs at once
+  (leave it out if you don't know). `why` is one line for the owner. "This
+  step's compute" in the prompt says what you have and how the last step used
+  its own. After two steps that hardly used the CPUs they asked for, the
+  packet gets its usual size again.
 
   If you find work that is not this task's (a second bug, a cleanup, a
   missing test elsewhere), don't do it: add `follow_ups:`, a list of up to
@@ -175,7 +187,7 @@ executor; if you change one, this step is thrown away.
   a child (`spawn`) for work that needs several steps; a request (below)
   for work in another repo that you can't do in line.
 
-**A command that runs long** (over about 10 minutes: a regression, a synthesis
+**A command that runs long** (over about 30 minutes, or you can't tell: a regression, a synthesis
 run, a benchmark sweep) is a job. Start it, then end the step and sleep on it:
 
     wpk job submit --time 6h --cpus 8 --mem 16G --name regress -- make regress
@@ -486,7 +498,7 @@ later call, so read only what this step needs:
 - Run every command in the foreground. Do not start a background task
   and end your turn to wait for it: the step ends with your turn, and the
   task's result never arrives. For a long check, give the command a
-  timeout and send its output to a file; over about 10 minutes, use
+  timeout (up to 45 minutes) and send its output to a file; over about 30 minutes, use
   `wpk job submit`.
 - If you are told the step's context is large, finish the item in hand,
   write the two files with `resume: now` and an instruction for the rest,

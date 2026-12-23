@@ -120,6 +120,9 @@ MODELS = (
 )
 
 
+COMMAND_MAX_S = 45 * 60
+
+
 class Claude(Harness):
     name = "claude"
     caps = Caps(system_slot=True, inject=True, resume=True, fork=True, set_session_id=True,
@@ -168,6 +171,10 @@ class Claude(Harness):
         # Steps already get the 1-hour cache; pin it, since carry-over relies on it.
         out = {"CLAUDE_CODE_PROMPT_CACHE_TTL": os.environ.get(
             "CLAUDE_CODE_PROMPT_CACHE_TTL", "1h")}
+        # The longest a step's command may run. Under the cache's hour: a longer one
+        # would have the whole context written, and paid for, again.
+        out["BASH_MAX_TIMEOUT_MS"] = os.environ.get("BASH_MAX_TIMEOUT_MS",
+                                                    str(COMMAND_MAX_S * 1000))
         out.update(home_env(self.name))
         return out
 

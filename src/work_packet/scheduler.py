@@ -19,6 +19,7 @@ class Due:
     path: str = field(compare=False)
     state: str = field(compare=False)
     next_size: Optional[str] = field(default=None, compare=False)   # status.md (§5.2)
+    next_mem: Optional[int] = field(default=None, compare=False)    # MB, status.md
 
 
 @dataclass
@@ -71,7 +72,8 @@ def due(entries, now=None):
             held = lease.read(pkt.lease_path)
             if held is not None and not lease.is_stale(held, now):
                 continue
-            out.append(Due(when, e["name"], w, pkt.path, st, meta.get("next_size")))
+            out.append(Due(when, e["name"], w, pkt.path, st, meta.get("next_size"),
+                           meta.get("next_mem_mb")))
     return sorted(out)
 
 

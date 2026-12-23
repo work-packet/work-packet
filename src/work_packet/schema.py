@@ -21,13 +21,13 @@ RESERVED_STATES = {"WAITING": "Stage 3"}
 STATUS_FIELDS = (
     "wpk", "wpid", "project", "state", "step", "attempts", "parent",
     "spawn_key", "children", "resume_expr", "wake_at", "model", "reason",
-    "updated", "next_size", "stopped", "seen", "children_seen", "waiting_on", "wait_mode",
+    "updated", "next_size", "next_mem_mb", "stopped", "seen", "children_seen", "waiting_on", "wait_mode",
     "taken_by", "taken", "lifecycle", "autonomy", "review", "owner", "with_parent",
 )
 # next_size: docs/scheduler-plan.md decision 4; stopped, seen: docs/overview-recent.md §2;
 # children_seen, waiting_on, wait_mode: docs/waiting-v1.md §4; taken_by, taken: the studio's
 # take (docs/studio-plan.md P0.1); lifecycle, autonomy, review, owner: docs/collaboration.md §4
-STATUS_OPTIONAL = ("next_size", "stopped", "seen", "children_seen", "waiting_on", "wait_mode",
+STATUS_OPTIONAL = ("next_size", "next_mem_mb", "stopped", "seen", "children_seen", "waiting_on", "wait_mode",
                    "taken_by", "taken", "lifecycle", "autonomy", "review", "owner",
                    "with_parent")
 # The person's facts about a packet (docs/collaboration.md §4.1, §4.4). No lifecycle
@@ -44,8 +44,8 @@ REASON_HELD = "held"
 REASON_DONE = "done"              # marked done or dropped while the runner had it
 REASON_CLAIMED = "claimed"        # opened in VS Code: yours until you hand it back
 
-MEMENTO_FIELDS = ("resume", "reason", "ask", "spawn", "item", "size", "follow_ups",
-                  "send", "review", "answer", "rules")
+MEMENTO_FIELDS = ("resume", "reason", "ask", "spawn", "item", "size", "compute",
+                  "follow_ups", "send", "review", "answer", "rules")
 ITEM_MAX = 80
 MEMENTO_LATER = {"every": "Stage 2", "wait": "Stage 3"}
 SPAWN_FIELDS = ("name", "instruction", "copy", "model")
@@ -141,6 +141,7 @@ SCHED_DEFAULTS = {                    # docs/scheduler.md §10
     "mem": "",
     "jobs": 0,                         # 0: max_concurrent; "auto": the nodes' room, under it
     "default_size": "look",
+    "step_cpus": 0,                    # any project's steps may ask for sizes up to this many CPUs
     "spare_size": "look",              # background leaves room for one of these
     "backfill_for": "10m",
     "age_after": "4h",
@@ -440,6 +441,8 @@ def validate_status(meta, body=""):
     out += _opt_str(meta, "reason")
     if "next_size" in meta and not is_name(meta["next_size"]):
         out.append(_err("next_size", "must be a size name"))
+    if "next_mem_mb" in meta and not (is_int(meta["next_mem_mb"]) and meta["next_mem_mb"] > 0):
+        out.append(_err("next_mem_mb", "must be a whole number > 0"))
     if st in ("NEEDS_INPUT", "PAUSED", "FAILED") and not meta.get("reason"):
         out.append(_err("reason", "required when %s" % st))
     if "updated" in meta and not is_timestamp(meta["updated"]):
@@ -611,6 +614,8 @@ def validate_memento(meta, body, proposal=True):
         out += [_err("rules", p) for p in rules.validate(meta["rules"])]
     if "size" in meta and not is_name(meta["size"]):
         out.append(_err("size", "must be the name of a job size, such as look"))
+    if "compute" in meta:
+        out += _validate_compute(meta["compute"])
     if r is not None and r.kind not in ("done", "fail") and not body.strip():
         out.append(_err(None, "body is empty; the next step needs an instruction"))
     return out
@@ -839,6 +844,23 @@ def _validate_budget(t):
     return out
 
 
+def _validate_compute(v):
+    """A memento's ``compute:`` (docs/step-compute-plan.md P5)."""
+    if not isinstance(v, dict):
+        return [_err("compute", "must be a table such as {cpus: 8, mem: 16G, why: ...}")]
+    out = _unknown(v, ("cpus", "mem", "why"), "compute")
+    if not (is_int(v.get("cpus")) and v["cpus"] >= 1):
+        out.append(_err("compute.cpus", "required; a whole number >= 1"))
+    if "mem" in v:
+        try:
+            parse_mem(v["mem"])
+        except (ValueError, TypeError, AttributeError) as e:
+            out.append(_err("compute.mem", str(e)))
+    if "why" in v and not (isinstance(v["why"], str) and len(v["why"]) <= 500):
+        out.append(_err("compute.why", "must be a short text"))
+    return out
+
+
 def validate_sched(t):
     """``[sched]`` (docs/scheduler.md §10)."""
     if not isinstance(t, dict):
@@ -852,7 +874,7 @@ def validate_sched(t):
     out = _unknown(t, tuple(SCHED_DEFAULTS) + (() if backend in SCHED_BACKENDS else (backend,)), "sched")
     if backend not in known:
         out.append(_err("sched.backend", "must be one of %s" % ", ".join(known)))
-    for k in ("cores", "jobs"):
+    for k in ("cores", "jobs", "step_cpus"):
         v = t.get(k, 0)
         if k == "jobs" and v == "auto":
             continue

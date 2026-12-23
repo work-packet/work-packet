@@ -111,9 +111,12 @@ def size(cfg, name):
 
 def allowed_sizes(cfg, project_sizes):
     """The size names a project's steps may ask for: its ``sizes``, else the
-    default size; names the config does not know are left out."""
+    default size, and every size of up to ``[sched] step_cpus`` CPUs; names the
+    config does not know are left out."""
     known = cfg.get("sizes") or {}
     names = list(project_sizes) if project_sizes else [cfg["default_size"]]
+    free = cfg.get("step_cpus") or 0
+    names += [n for n, t in known.items() if n not in names and int(t["cpus"]) <= free]
     return [n for n in names if n in known]
 
 

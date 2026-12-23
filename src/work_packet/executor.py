@@ -254,6 +254,10 @@ def _apply(pkt, st, rec):
             meta["next_size"] = d["size"]
         else:
             meta.pop("next_size", None)
+        if d.get("mem_mb"):         # from compute: (docs/step-compute-plan.md P5)
+            meta["next_mem_mb"] = d["mem_mb"]
+        else:
+            meta.pop("next_mem_mb", None)
         body = d["summary"]
         if d.get("report"):         # the outcome leads, so ps and the board show it
             body = "%s\n\n%s" % (d["report"]["outcome"], body)
@@ -927,6 +931,42 @@ def _size_list(st):
     return [sconfig.size(cfg, n) for n in sconfig.allowed_sizes(cfg, st.sizes)]
 
 
+def _pick_compute(st, want, decision):
+    """Turn a memento's ``compute:`` into the next step's size and memory. ``size:``,
+    if it is there too, wins. The claim is kept in the journal with its reason."""
+    from .sched import compute, config as sconfig
+    decision["compute"] = dict(want)
+    try:
+        cfg = sconfig.load()
+        name, mem = compute.pick(cfg, sconfig.allowed_sizes(cfg, st.sizes), want)
+    except registry.ConfigError:
+        return
+    if name and not decision.get("size"):
+        decision["size"] = name
+    if mem:
+        decision["mem_mb"] = mem
+
+
+def _compute_section(pkt, meta):
+    """What this step's job has, and how the last one used its own."""
+    from .sched import compute, config as sconfig
+    try:
+        cfg, have = sconfig.load(), None
+        if os.environ.get("WPK_CPUS", "").isdigit():      # set by the batch job (slurm.node_command)
+            mem = os.environ.get("WPK_MEM_MB", "")
+            have = (int(os.environ["WPK_CPUS"]), int(mem) if mem.isdigit() else 0)
+        z = sconfig.size(cfg, meta.get("next_size") or "")
+        claim = None
+        for r in pkt.journal().records:
+            if r.get("type") == "commit-begin":
+                claim = (r.get("decision") or {}).get("compute")
+        return prompt.compute_section(have, compute.load(pkt.wpid), claim=claim,
+                                      asked=z.cpus if z else None, cap_mb=compute.mem_cap(cfg))
+    except Exception:                   # noqa: BLE001: a step runs without it
+        log.exception("the compute of %s", pkt.wpid[:8])
+        return ""
+
+
 def _larger_sizes(st):
     """Job sizes with more cores than any this project allows, for a cluster's jobs
     (a local step is not held to its size's cores)."""
@@ -1075,6 +1115,7 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
                         handoffs=handoffs,
                         last_attempt=_last_attempt(pkt, n), notes=queued,
                         sizes=_size_list(st), more_sizes=_larger_sizes(st),
+                        compute=_compute_section(pkt, meta),
                         requests=_requests_section(pkt) + _jobs_section(pkt, n),
                         wider_notes=_wider_notes(st.project_dir))
     fsutil.atomic_write(os.path.join(sd, "prompt.md"), text)
@@ -1223,6 +1264,8 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
         pass
     if mm.get("size"):
         decision["size"] = mm["size"]
+    if mm.get("compute"):
+        _pick_compute(st, mm["compute"], decision)
     if mm.get("send"):
         decision["send"] = list(mm["send"])
     if mm.get("rules"):
@@ -1325,6 +1368,8 @@ def record_step(pkt, worker, summary, meta=None, files=None, notes_seen=None, st
             decision["children_seen"] = sm["children_seen"]
         if sm.get("next_size"):
             decision["size"] = sm["next_size"]
+        if sm.get("next_mem_mb"):
+            decision["mem_mb"] = sm["next_mem_mb"]
         queued = {x["id"]: x for x in notes.queued(pkt)}
         seen = [dict(queued[i], how=worker) for i in notes_seen or () if i in queued]
         if seen:

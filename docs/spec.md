@@ -85,6 +85,7 @@ A **duration** is a string `<int><unit>`, unit `s`, `m` or `h`: `90s`,
 | `age_after` | duration | `4h` | a due packet moves up one class per this much waiting, up to `high` |
 | `max_pending` | duration | `30m` | a job pending longer is reported (`pending_long`) |
 | `unknown_grace` | duration | `2m` | a just-submitted job the batch system does not list yet is not lost until this long after its submit; `"0"`: lost at once |
+| `step_cpus` | int ≥ 0 | 0 | steps of any project may ask for a job size of up to this many CPUs, besides the project's own `sizes`; 0: only those |
 | `poll` | duration | backend's | how often to poll the backend (local 0.25 s) |
 | `tz` | IANA zone | host's | |
 | `start_mode` | string | `run` | `run` or `drain`: the mode when `sched/control.toml` is missing |
@@ -196,7 +197,7 @@ fields they do not know.
 | `step_timeout`, `max_attempts`, `step_budget_usd`, `step_context_tokens`, `carry_session`, `carry_ttl`, `carry_factor` | as §2.1 | no | override `config.toml` |
 | `[permissions]` | table | no | see below |
 | `[setup]` | table | no | what the setup should contain: `[[setup.repo]]`, `[[setup.input]]`, `[[setup.link]]`, `[[setup.smoke]]`, `smoke_timeout` (docs/setup.md §4). Ignored by the executor |
-| `sizes` | list of names | `[default_size]` | the job sizes this project's steps may ask for with `size:` (§4.2); `wpk set sizes=look,sim` |
+| `sizes` | list of names | `[default_size]` | the job sizes this project's steps may ask for with `size:` or `compute:` (§4.2), besides those `[sched] step_cpus` allows everyone; `wpk set sizes=look,sim` |
 | `weight` | number > 0 | 1 | fair share between projects of a class (docs/scheduler.md §3.3) |
 | `max_cores` | int ≥ 0 | 0 | the most cores the project's jobs may hold at once; 0: no limit |
 | `budget_usd_per_day`, `budget_quota_per_week`, `max_steps_per_hour` | number ≥ 0 (the last an int) | 0 | caps (docs/scheduler.md §4.5), also settable in `config.toml`: dollars the project spends per local day, share of the weekly quota per 7 days, steps per packet per hour. A packet over one is paused with `reason` naming the cap and the figures (`limit: …`, `HELD`/`limit` once L1 lands); 0: no cap |
@@ -268,6 +269,7 @@ present, unknown keys are errors.
 | `reason` | string or null | required when `NEEDS_INPUT` (the question), `PAUSED` or `FAILED` |
 | `updated` | timestamp | when the executor last wrote this file |
 | `next_size` | name | optional: the job size the last committed memento asked for with `size:` (§4.2), for the next step only; the next commit replaces or removes it |
+| `next_mem_mb` | int | optional: the memory in MB the last committed memento asked for with `compute:`; replaced or removed like `next_size` |
 | `stopped` | timestamp | optional: when the packet's run stopped without anyone: set by the commit that makes it `COMPLETED`, or by a pause the scheduler makes for a budget or limit; only while `COMPLETED` or `PAUSED`; removed when it runs again (docs/overview-recent.md) |
 | `seen` | timestamp | optional: when someone last looked at it after it stopped (`wpk seen`, or opening it on the board); with a `seen` journal record. Does not change `updated` |
 | `children_seen` | map | optional: each child's WPID and the state the last step's prompt showed it in. A child now `COMPLETED`, `FAILED`, `NEEDS_INPUT` or `PAUSED` in a different state wakes a `SLEEPING` parent, at the child's commit or the next scheduler pass (docs/waiting-v1.md §4) |
@@ -322,6 +324,7 @@ instruction for the next step.
 | `follow_ups` | list of strings (at most 5) | no | work the step found that is not this task's; when the step commits, each becomes an Inbox item for the owner (docs/collaboration.md W8), source `agent`, naming the packet and step |
 | `send` | list of request ids | no | requests (`state/requests/<id>.md`, with `item:`) for plan items the owner approved with a question's `plan:`; sent after the commit without asking (docs/sub-packets.md §3); not with `ask`, `done` or `fail` |
 | `size` | name | no | the job size for the next step only (docs/scheduler.md §5.2): one of the project's `sizes` (§3.1), else the memento is refused like any bad one. Committed as `next_size` in `status.md` |
+| `compute` | table | no | what the next step can use: `cpus` (int ≥ 1, required), `mem` (such as `16G`), `why` (one line). wpk picks the smallest allowed size with the CPUs, the largest allowed if none has them, and gives the memory up to the largest size's (docs/scheduler.md §5.2). `size` wins if both are given. Committed as `next_size` and `next_mem_mb` |
 
 A spawn entry:
 

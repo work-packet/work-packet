@@ -263,7 +263,8 @@ def handoff_section(handoffs):
 
 def build(*, status, last_summary, instruction, step, attempt, max_attempts,
           now, tz, children=(), agent_md=None, state_dir=None, handoffs=(),
-          last_attempt="", notes=(), sizes=(), more_sizes=(), requests="", wider_notes=()):
+          last_attempt="", notes=(), sizes=(), more_sizes=(), requests="", wider_notes=(),
+          compute=""):
     """The prompt text. ``now`` is aware UTC; ``tz`` a tzinfo for local display.
     ``wider_notes``: ``(title, text[, cap])`` sections above the project's notes (board
     notes, your notes, delivery: docs/agent-dispatch.md §4.2)."""
@@ -290,7 +291,7 @@ def build(*, status, last_summary, instruction, step, attempt, max_attempts,
         last_summary=(last_summary or "").strip() or "None: this is the first step.",
         children=children_table(children), agent_md=agent,
         state=state_files(state_dir) if state_dir else "Not shown.",
-        sizes=sizes_section(sizes, more_sizes), instruction=(instruction or "").strip())
+        sizes=compute + sizes_section(sizes, more_sizes), instruction=(instruction or "").strip())
 
 
 NOTES_CAP = 4096
@@ -302,6 +303,60 @@ def capped(text, cap=NOTES_CAP):
     if len(text) <= cap:
         return text
     return text[:cap].rsplit("\n", 1)[0] + "\n\n(cut here: `wpk context` shows the rest)"
+
+
+def _span(s):
+    return "%.1f h" % (s / 3600) if s >= 3600 else "%d min" % round(s / 60) if s >= 60 \
+        else "%d s" % s
+
+
+def compute_section(have, rec, claim=None, asked=None, cap_mb=0):
+    """What this step's job has and how the packet's last one used its own
+    (docs/step-compute-plan.md P4). ``have``: (CPUs, memory in MB or 0), None if the
+    job is not held to any; ``rec``: ``sched.compute.load``; ``claim``: the last
+    memento's ``compute:``; ``asked``: the CPUs of the size it asked for."""
+    from .sched import compute
+    from .sched.config import fmt_mem
+    last, out = rec.get("last") or {}, []
+    if have:
+        cpus, mem = have
+        out.append("This job has %d CPU%s%s (`$WPK_CPUS`, `$WPK_MEM_MB`). Run independent "
+                   "builds, tests and simulations at once, up to that." % (
+                       cpus, "" if cpus == 1 else "s", " and %s of memory" % fmt_mem(mem) if mem else ""))
+        if claim and claim.get("why"):
+            out.append("The last step asked for %d CPUs%s: %s" % (
+                claim["cpus"], " and %s" % claim["mem"] if claim.get("mem") else "",
+                " ".join(claim["why"].split())))
+        if asked and asked > cpus and compute.is_idle(rec):
+            out.append("It was given fewer than the %d it asked for, because the packet's last "
+                       "steps with more CPUs hardly used them. Before asking again, change the "
+                       "commands so that they run in parallel." % asked)
+    if last.get("oom"):
+        had = last.get("mem_mb") or 0
+        text = ("**The last step's job ran out of memory%s and a process in it was killed.** "
+                "Don't trust a result from it that you have not checked." % (
+                    " at %s" % fmt_mem(had) if had else ""))
+        if have and have[1] > had:
+            text += " This job has more."
+        elif cap_mb and had >= cap_mb:
+            text += (" That is the most wpk gives. Run fewer things at once; if one command "
+                     "needs more by itself, ask the owner.")
+        out.append(text)
+    wall, waited = last.get("wall_s"), last.get("cmd_s")
+    if wall and waited is not None and waited >= 60:
+        text = "The last step's job took %s, %d%% of it waiting for commands" % (
+            _span(wall), min(100, round(100 * waited / wall)))
+        busy = compute.threads_busy(last)
+        if have and busy is not None and last.get("cpus"):
+            text += ", with about %.1f of its %d CPUs busy meanwhile" % (busy, last["cpus"])
+        text += "."
+        if last.get("peak_mb"):
+            text += " Its memory peaked at %.1f GB at most." % (last["peak_mb"] / 1024)
+        if (last.get("longest") or {}).get("s", 0) >= 60:
+            text += " The longest command took %s: `%s`" % (
+                _span(last["longest"]["s"]), last["longest"]["cmd"])
+        out.append(text)
+    return "## This step's compute\n\n%s\n\n" % "\n\n".join(out) if out else ""
 
 
 def sizes_section(sizes, more=()):
@@ -323,8 +378,9 @@ def sizes_section(sizes, more=()):
         return "\n".join(out) + "\n\n"
     out = ["## Job sizes", "",
            "Each step runs in a job of one size. To give the next step a different "
-           "one, add `size: <name>` to the memento; it holds for that step only. Ask "
-           "for a big job only when the next step will build or simulate.", ""]
+           "one, add `compute:` to the memento and wpk picks the size, or name it with "
+           "`size: <name>`; it holds for that step only. Ask for more CPUs only when the "
+           "next step will run commands that use them.", ""]
     for z in sizes:
         label = " (%s)" % z.label if z.label and z.label != z.name else ""
         what = ": " + z.description if z.description else ""

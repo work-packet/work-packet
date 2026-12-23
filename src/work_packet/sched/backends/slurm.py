@@ -110,6 +110,15 @@ def cpu_seconds(v):
     return days * 86400 + h * 3600 + m * 60 + sec
 
 
+def mem_mb(v):
+    """sacct ``MaxRSS`` (``77604K``, ``1.5G``, bytes without a letter) in MB, or None."""
+    m = re.match(r"([\d.]+)([KMGT]?)$", v or "")
+    if not m:
+        return None
+    return int(float(m.group(1)) * {"": 1 / 1048576, "K": 1 / 1024, "M": 1, "G": 1024,
+                                    "T": 1048576}[m.group(2)])
+
+
 def utc(v):
     """sacct's ``Start`` (the controller's local time, no zone) as ``...Z``, or None."""
     from datetime import datetime
@@ -130,15 +139,19 @@ def node_command(cfg, path, lost=None, size=None, argv=None):
     """What a job runs: ``node_env``, the size's ``env`` lines, and ``wpk step``
     (or ``argv``, an IDE job's command: it gets the same environment, so
     ``claude`` and ``codex`` in its terminals are set up like a step's)."""
+    have = []
     if argv:
         cmd = " ".join(shlex.quote(a) for a in on_node(argv))
     else:
         cmd = "wpk step %s" % shlex.quote(path)
         if lost:
             cmd += " --lost %s" % shlex.quote(lost)
+        if size is not None:            # for the step's prompt, and for its scripts
+            have = ["export WPK_CPUS=%d" % size.cpus +
+                    (" WPK_MEM_MB=%d" % size.mem_mb if size.mem_mb else "")]
     lines = [(cfg.get("node_env") or "").strip()]
     lines += (size.env if size is not None else "").splitlines()
-    env = " && ".join(x.strip() for x in lines if x.strip())
+    env = " && ".join([x.strip() for x in lines if x.strip()] + have)
     return "%s && exec %s" % (env, cmd) if env else "exec " + cmd
 
 
@@ -198,26 +211,32 @@ class Slurm(Backend):
         return jid
 
     def _queue(self):
-        """{job id: (state, name, nodes)} of this user's jobs in the queue; nodes
+        """{job id: (state, name, nodes, start)} of this user's jobs in the queue; nodes
         is "" until the job has them."""
-        p = self._run("squeue", ["--me", "-h", "-o", "%i|%T|%N|%j"])
+        p = self._run("squeue", ["--me", "-h", "-o", "%i|%T|%N|%S|%j"])
         out = {}
         for line in p.stdout.splitlines():
-            parts = line.strip().split("|", 3)
-            if len(parts) == 4:
-                out[parts[0]] = (parts[1], parts[3], parts[2])
+            parts = line.strip().split("|", 4)
+            if len(parts) == 5:
+                out[parts[0]] = (parts[1], parts[4], parts[2], parts[3])
         return out
 
     def _acct(self, ids):
         # Not -X: the allocation line alone reports no CPU time; without it the
-        # job's line sums its steps' (TotalCPU). Its steps' lines are skipped below.
+        # job's line sums its steps' (TotalCPU).
         p = self._run("sacct", ["-j", ",".join(ids), "-n", "-P", "-o",
-                                "JobID,State,ExitCode,Start,End,TotalCPU,NodeList"])
-        out = {}
+                                "JobID,State,ExitCode,Start,End,TotalCPU,NodeList,MaxRSS"])
+        out, peak = {}, {}
         for line in p.stdout.splitlines():
             f = line.strip().split("|")
             if len(f) >= 6 and f[0] in ids:
                 out[f[0]] = f
+            elif len(f) >= 8:           # the peak is on a job's steps' lines only
+                jid, mb = f[0].split(".")[0], mem_mb(f[7])
+                if mb is not None:
+                    peak[jid] = max(mb, peak.get(jid, 0))
+        for jid, f in out.items():
+            out[jid] = f[:7] + [""] * (7 - len(f)) + [peak.get(jid)]
         return out
 
     def poll(self, refs):
@@ -228,8 +247,11 @@ class Slurm(Backend):
         out, gone = {}, []
         for r in refs:
             if r in q:
-                state, _, nodes = q[r]
-                out[r] = JobState(QUEUED.get(state, RUNNING), host=nodes or None)
+                state, _, nodes, start = q[r]
+                state = QUEUED.get(state, RUNNING)
+                # a pending job's start is only SLURM's guess
+                out[r] = JobState(state, host=nodes or None,
+                                  started=utc(start) if state == RUNNING else None)
             else:
                 gone.append(r)
         if gone:
@@ -243,6 +265,7 @@ class Slurm(Backend):
     def _ended(f):
         _, state, exitcode, start, end, cpu = f[:6]
         host = f[6] if len(f) > 6 and f[6] not in ("", "None assigned") else None
+        peak = f[7] if len(f) > 7 else None
         word = state.split()[0] if state else ""
         try:
             code = int(exitcode.split(":")[0])
@@ -261,7 +284,8 @@ class Slurm(Backend):
         # COMPLETED, FAILED, TIMEOUT (the step ran out of time: counted, as a step
         # timeout is), OUT_OF_MEMORY (the work's own doing): the executor decides.
         return JobState(DONE, code=code, started=started, ended=ended, cpu_s=cpu_s,
-                        reason=word.lower() if word != "COMPLETED" else None, host=host)
+                        reason=word.lower() if word != "COMPLETED" else None, host=host,
+                        peak_mb=peak)
 
     def cancel(self, ref, hard=False):
         if hard:
@@ -276,7 +300,7 @@ class Slurm(Backend):
         from ... import registry
         from ..dispatcher import home_id
         prefix = "wpk:%s:" % home_id(self.h or registry.home())
-        return {jid: name for jid, (_, name, _) in self._queue().items() if name.startswith(prefix)}
+        return {jid: name for jid, (_, name, _, _) in self._queue().items() if name.startswith(prefix)}
 
     def running(self):
         return []

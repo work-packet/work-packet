@@ -13,7 +13,7 @@ from work_packet import clock, executor, journal, project, registry
 from work_packet.packet import Packet
 from work_packet.sched import authz, config as sconfig, control, events, explain, jobs
 from work_packet.sched.backends import DONE, LOST, PENDING, RUNNING, Task
-from work_packet.sched.backends.slurm import Slurm, cpu_seconds
+from work_packet.sched.backends.slurm import Slurm, cpu_seconds, mem_mb
 from work_packet.sched.config import Size
 from work_packet.sched.dispatcher import Dispatcher, job_name
 
@@ -106,7 +106,8 @@ def test_submit_argv_per_size(home):
     assert argv[:8] == ["--parsable", "-J", "wpk:abcd1234:w:3", "-t", "2:05:00", "-c", "1",
                         "--mem"]
     assert argv[8:] == ["6144M", "-p", "batch", "--account", "dv", "-o", "/h/j1.log", "--wrap",
-                        "export PATH=%s:$PATH && exec wpk step /proj/packets/w" % BIN]
+                        "export PATH=%s:$PATH && export WPK_CPUS=1 WPK_MEM_MB=6144 && "
+                        "exec wpk step /proj/packets/w" % BIN]
     task.size, task.lost = sconfig.size(cfg, "sim"), "preempted"
     argv = b.submit_argv(task)
     assert argv[argv.index("-t") + 1] == "4:00:00" and argv[argv.index("-c") + 1] == "8"
@@ -142,10 +143,24 @@ def test_squeue_says_the_node(tmp_path):
     from subprocess import CompletedProcess
     b = Slurm.__new__(Slurm)
     b._run = lambda name, args, ok_codes=(0,): CompletedProcess(
-        args, 0, "7|RUNNING|p5810|wpk:h:a:1\n8|PENDING||wpk:h:b:1\n", "")
+        args, 0, "7|RUNNING|p5810|2026-10-26T10:00:00|wpk:h:a:1\n8|PENDING||N/A|wpk:h:b:1\n", "")
     st = b.poll(["7", "8"])
     assert (st["7"].state, st["7"].host) == (RUNNING, "p5810")
-    assert (st["8"].state, st["8"].host) == (PENDING, None)
+    assert st["7"].started.endswith("Z")
+    assert (st["8"].state, st["8"].host, st["8"].started) == (PENDING, None, None)
+
+
+def test_peak_memory_is_on_the_batch_line():
+    from subprocess import CompletedProcess
+    b = Slurm.__new__(Slurm)
+    b._run = lambda name, args, ok_codes=(0,): CompletedProcess(args, 0, "" if name == "squeue" else (
+        "7|OUT_OF_MEMORY|0:125|2026-10-26T10:00:00|2026-10-26T10:05:00|04:10|n1|\n"
+        "7.batch|OUT_OF_MEMORY|0:125|2026-10-26T10:00:00|2026-10-26T10:05:00|04:10|n1|6291456K\n"
+        "8|COMPLETED|0:0|||00:01|n1|\n"), "")
+    st = b.poll(["7", "8"])
+    assert (st["7"].reason, st["7"].peak_mb, st["7"].cpu_s) == ("out_of_memory", 6144, 250)
+    assert st["8"].peak_mb is None
+    assert [mem_mb(v) for v in ("77604K", "1.5G", "1048576", "", None)] == [75, 1536, 1, None, None]
 
 
 def test_low_cpu_flag(home):
@@ -221,3 +236,26 @@ def test_remote_lease_freed_when_the_job_ends(home):
     assert "removed the lease of job 9" in journal.read(root.journal_path).records[-1]["msg"]
     from work_packet import scheduler
     assert [d.wpid for d in scheduler.due(registry.entries())] == [root.wpid]
+
+
+def test_a_step_killed_for_memory_gets_more(home):
+    """End to end: the kill is noted, and the next job of the packet has twice the memory."""
+    from work_packet.sched import compute
+    from work_packet.sched.backends import JobState
+    config(home, default_size="c2", sizes={"c2": {"cpus": 2, "mem": "6G"}, "c8": {"cpus": 8, "mem": "24G"}})
+    _, root = new("demo")
+    d = Dispatcher()
+    now = clock.now()
+    rec = jobs.JobRecord(id="j1", backend="slurm", kind="step", project="demo", wpid=root.wpid,
+                         path=root.path, by="wpkd", size="c2", cpus=2, mem_mb=6144, step=1, ref="1",
+                         started=(now - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+    jobs.save(rec, home)
+    d._ended(rec, JobState(DONE, code=0, cpu_s=30.0, reason="out_of_memory", peak_mb=6144), now)
+    assert compute.load(root.wpid, home)["mem_mb"] == 12288
+    assert evs(home, "finished")[-1]["peak_mb"] == 6144
+    d.pass_once()
+    sent = calls("sbatch")[-1]
+    assert sent[sent.index("--mem") + 1] == "12288M" and sent[sent.index("-c") + 1] == "2"
+    idle(d)
+    text = open(os.path.join(root.step_dir(1), "prompt.md")).read()
+    assert "This job has 2 CPUs and 12G" in text and "ran out of memory at 6G" in text

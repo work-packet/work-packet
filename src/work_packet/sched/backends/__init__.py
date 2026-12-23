@@ -18,6 +18,7 @@ class JobState:
     started: Optional[str] = None    # when it began to run, if the backend knows
     ended: Optional[str] = None      # ... and when it ended
     cpu_s: Optional[float] = None    # CPU time used, if known (sacct TotalCPU)
+    peak_mb: Optional[int] = None    # the most memory it held, file cache included, if known
     host: Optional[str] = None       # the node it runs or ran on, if the backend knows
     counted: bool = True             # LOST/DONE: does the attempt count (§5.5)
     unknown: bool = False            # LOST: the batch system does not list the job at all

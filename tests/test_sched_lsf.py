@@ -23,7 +23,7 @@ def test_bsub_argv_per_size():
     assert b.submit_argv(t) == [
         "-J", "wpk:abcd:w:2", "-W", "2:05", "-n", "1", "-R", "rusage[mem=6144] span[hosts=1]",
         "-q", "normal", "-P", "dv-agents", "-G", "dv", "-o", "/h/j.log",
-        "bash", "-c", "module load wpk && exec wpk step /proj/packets/w"]
+        "bash", "-c", "module load wpk && export WPK_CPUS=1 WPK_MEM_MB=6144 && exec wpk step /proj/packets/w"]
     t.size, t.lost = sconfig.size(c, "sim"), "preempted"
     a = b.submit_argv(t)
     assert a[a.index("-W") + 1] == "4:00" and a[a.index("-n") + 1] == "8"
@@ -75,9 +75,9 @@ def test_size_env_label_description():
     z = sconfig.size(c, "xl")
     t = Task("j", "step", "p", "w", "/w", z, "/h/j.log", step=1, name="n")
     assert Lsf(c).submit_argv(t)[-1] == \
-        "module load wpk && module load bigsim && export OMP=16 && exec wpk step /w"
+        "module load wpk && module load bigsim && export OMP=16 && export WPK_CPUS=16 && exec wpk step /w"
     t.size = sconfig.size(c, "look")
-    assert Lsf(c).submit_argv(t)[-1] == "module load wpk && exec wpk step /w"
+    assert Lsf(c).submit_argv(t)[-1] == "module load wpk && export WPK_CPUS=1 WPK_MEM_MB=6144 && exec wpk step /w"
     assert (z.text, z.title) == ("X-large", "16 cores: full-chip sims")
     assert sconfig.size(c, "look").text == "look"
     s = sizes_section([sconfig.size(c, "look"), z])

@@ -182,7 +182,7 @@ def _secret(path, text, mode=0o600):
 def test_no_harness_table_keeps_todays_env(tmp_path, monkeypatch):
     _home(tmp_path, monkeypatch, "")
     monkeypatch.delenv("CLAUDE_CODE_PROMPT_CACHE_TTL", raising=False)
-    assert claude.Claude().env(None) == {"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h"}
+    assert claude.Claude().env(None) == {"CLAUDE_CODE_PROMPT_CACHE_TTL": "1h", "BASH_MAX_TIMEOUT_MS": "2700000"}
 
 
 def test_env_then_env_file_over_it(tmp_path, monkeypatch):
@@ -192,7 +192,7 @@ def test_env_then_env_file_over_it(tmp_path, monkeypatch):
               'A = "from-env"\nCLAUDE_CODE_PROMPT_CACHE_TTL = "5m"\n')
     _secret(h / "claude.env", '# key\nexport A="from-file"\nANTHROPIC_API_KEY=sk-x\n\n')
     got = claude.Claude().env(None)
-    assert got == {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", "A": "from-file",
+    assert got == {"CLAUDE_CODE_PROMPT_CACHE_TTL": "5m", "BASH_MAX_TIMEOUT_MS": "2700000", "A": "from-file",
                    "ANTHROPIC_BASE_URL": "https://gw.example/v1", "ANTHROPIC_API_KEY": "sk-x"}
 
 

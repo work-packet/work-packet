@@ -1,4 +1,5 @@
-"""PreToolUse hook: refuse a Bash call that asks to run in the background, a push
+"""PreToolUse hook: refuse a Bash call that asks to run in the background, one whose
+timeout runs past the step's deadline, a push
 or pull request the push guard holds (``guard.py``: every packet), and in a packet wpk delivers (``WPK_DELIVER`` set: docs/agent-dispatch.md §5.4), a
 ``git push``: wpk pushes the branch itself when the packet completes.
 
@@ -17,12 +18,18 @@ import json
 import os
 import re
 import sys
+import time
 
 MSG = ("wpk: background tasks are not available in a step: the step ends with "
        "your turn, so a background task's result never reaches you. Run the "
        "command in the foreground with a timeout, sending long output to a "
        "file.")
 
+
+LATE_MSG = ("wpk: this command may run for %d minutes, but the step is stopped in %d, and "
+            "its uncommitted work is lost then. Give it a shorter timeout, or start it with "
+            "`wpk job submit` and end the step with `resume: wait job <name>`.")
+MARGIN_S = 120          # time to write the memento after the command
 
 PUSH_MSG = ("wpk: do not push from a step: wpk delivers this packet's branch itself "
             "when it completes ([deliver] %s). Commit your work on the branch you are on "
@@ -35,6 +42,22 @@ _PUSH = re.compile(r"(?:^|[;&|(`\n]|\$\()\s*(?:\S+=\S*\s+)*git"
 def blocked(event):
     inp = event.get("tool_input") if isinstance(event, dict) else None
     return isinstance(inp, dict) and bool(inp.get("run_in_background"))
+
+
+def late(event, env, now=None):
+    """The refusal of a command whose timeout runs past the step's deadline
+    (``WPK_DEADLINE``, epoch seconds), or None. One that names no timeout has Claude
+    Code's short default."""
+    inp = event.get("tool_input") if isinstance(event, dict) else None
+    ms = inp.get("timeout") if isinstance(inp, dict) else None
+    try:
+        left = float(env["WPK_DEADLINE"]) - (time.time() if now is None else now)
+        s = float(ms) / 1000
+    except (KeyError, TypeError, ValueError):
+        return None
+    if s + MARGIN_S <= left:
+        return None
+    return LATE_MSG % (round(s / 60), max(0, left // 60))
 
 
 def pushes(event):
@@ -64,6 +87,10 @@ def main(environ=None):
         return 0
     if blocked(event):
         sys.stderr.write(MSG + "\n")
+        return 2
+    why = late(event, env)
+    if why:
+        sys.stderr.write(why + "\n")
         return 2
     if env.get("WPK_DELIVER") and pushes(event):
         sys.stderr.write(PUSH_MSG % env["WPK_DELIVER"] + "\n")

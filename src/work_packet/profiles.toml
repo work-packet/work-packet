@@ -15,6 +15,15 @@ models = ["claude-haiku-*", "haiku"]
 sizing = "bounded"
 carry_factor = 4.0              # measured on E7, context.md status log
 
+# Cached context costs a twentieth of new input on these, so a longer step is
+# cheaper than starting another (docs/execution-audit-2026-12-23.md).
+[profiles.claude-opus]
+version = 1
+harness = "claude"
+models = ["claude-opus-5-5*", "claude-opus-5-6*", "opus"]
+sizing = "bounded"
+step_context_tokens = 140000
+
 [profiles.claude]
 version = 1
 harness = "claude"

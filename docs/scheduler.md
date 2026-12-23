@@ -313,6 +313,21 @@ project may use, the model only chooses among it. The prompt lists the
 allowed sizes with their cores and memory, so the model knows what it is
 choosing.
 
+**What a step says it can use** (`docs/step-compute-plan.md`). A memento may
+say `compute: {cpus: 8, mem: 16G, why: ...}` instead of naming a size; wpk
+picks the smallest allowed one with the CPUs. `[sched] step_cpus = 8` lets
+every project's steps ask for sizes of up to 8 CPUs without listing them.
+
+**What it used** is in `sched/compute/<wpid>.json`, written when its job
+ends, and the next step's prompt shows it ("This step's compute"). From it:
+
+- After SLURM reports an out-of-memory kill, the packet's jobs get twice the
+  memory with the same CPUs, up to the largest size's. It stays, and halves
+  after 10 steps in a row that peaked under half the lower amount.
+- After two steps in a row that asked for more CPUs than usual and kept under
+  a quarter of them busy while commands ran, the packet gets its usual size.
+  Then it may ask again. A size a person set is never changed.
+
 **Size does not change priority**: a `sim` step and a `look` step of the
 same class are ordered the same way (§3.3); only backfill treats them
 differently. Spend per step is still what the budget measures (§4), not
