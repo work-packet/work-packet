@@ -1491,6 +1491,9 @@ def admin(pkt, op, note=None, answers=None, by=None, instruction=None,
             if op in ("resume", "wake"):
                 rec["defer"] = bool(defer)
         journal.append(pkt.journal_path, rec)
+        if rec.get("reopened"):
+            from . import transitions
+            transitions.record(pkt, rec["reopened"], "open", rec["by"], note)
         out = Outcome(OK, "%s: %s -> %s" % (pkt.wpid[:8], old, meta["state"]))
     finally:
         lease.release()
@@ -1558,7 +1561,7 @@ def mark(pkt, op, by=None, note=None, autonomy=None, review=None):
             return Outcome(NOT_RUNNABLE, "%s is taken by %s; release it first" % (
                 pkt.wpid[:8], meta["taken_by"]))
         from .views import lifecycle
-        was = lifecycle(meta)
+        was, before = lifecycle(meta), dict(meta)
         rec = {"type": "admin", "t": _ts(), "op": op, "by": by or _who(), "from": old}
         if op in ("done", "drop"):
             want = "done" if op == "done" else "dropped"
@@ -1593,6 +1596,9 @@ def mark(pkt, op, by=None, note=None, autonomy=None, review=None):
         if note and note.strip():
             rec["note"] = note.strip()
         journal.append(pkt.journal_path, rec)
+        if op != "autonomy":
+            from . import transitions
+            transitions.record(pkt, was, lifecycle(meta), rec["by"], note, before)
         return Outcome(OK, msg)
     finally:
         lease.release()

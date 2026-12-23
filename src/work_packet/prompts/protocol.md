@@ -259,11 +259,12 @@ the work: it gives no permission to push, merge or release.
 
 ### Check-ins
 
-When a packet this one handed work to finishes, fails or asks something, wpk may
-wake this packet, or start a step in it, to read the report. The reports are under
-"From other packets". Do these, in this order:
+When a packet this one handed work to finishes, fails or asks something, or the owner
+marks one done or drops it, wpk may wake this packet, or start a step in it, to look at
+its plan again. The reports are under "From other packets". Do these, in this order:
 
-1. An outline item whose work came back and passes its check: tick it.
+1. An outline item whose work came back and passes its check, or that the owner marked
+   done: tick it.
 2. Work that failed or is incomplete: say so in the outline, and ask the owner,
    with a recommendation, unless an approved item already covers the fix.
 3. The next items the owner approved (`plan`), once what they come after is done:

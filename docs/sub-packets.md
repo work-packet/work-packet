@@ -101,6 +101,24 @@ Every stop is reported once, not only the first batch. If a request already brin
 | completed, or never handed to the runner | a **check-in step** runs |
 | paused by you, claimed, taken, failed, or waiting for your answer | it only keeps the note |
 
+### When a person changes a sub's state (built 2026-12-23)
+
+`transitions.py`. The table above also holds when someone changes the sub's state, on the board, with `wpk`, or by closing it:
+
+| Change | The parent |
+|---|---|
+| marked done | wakes, or gets a check-in step, and looks at its plan again. It does not review that work: you accepted it |
+| dropped | the same, to find what depended on it |
+| opened again, or given new work after it was done | gets a note for its next step; nothing starts |
+| paused, resumed, claimed | nothing: opening a packet in an editor does that many times a day |
+
+- **One wake for many:** it waits until nothing has changed for a minute. A change taken back within that minute is no news.
+- **It ends a wait.** If the parent asked the sub for the work, your "done" is the answer to that request, also when you did the work
+  by hand and no runner step ever finished it. Before, such a parent slept until its timer.
+- **Not told:** what the parent did itself, and a parent that is done.
+
+### More on check-ins
+
 - **When:** at once for a failure, a question or a limit. Otherwise once, when no sub is still going. On the covsight
   sequence that makes two (`test_the_covsight_sequence`).
 - **What it does:** reads the reports, runs their checks, updates the plan, then sends approved work, asks you, waits

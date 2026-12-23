@@ -461,7 +461,8 @@ def deliver(e, text, outcome, by, h=None):
     if not os.path.exists(os.path.join(notes.inbox(pkt), nid + ".json")) and \
             not _consumed(pkt, nid):
         notes.add(pkt, e.get("result") or text, by, nid=nid, kind="result",
-                  src=e["to"].get("project"), urgent=(e.get("outcome") or outcome) == "failed")
+                  src=e["to"].get("project"), urgent=(e.get("outcome") or outcome) in (
+                      "failed", "done", "dropped"))        # the last two: transitions.py
     try:
         m = pkt.load_status()[0]
         # A packet asleep for a usage limit wakes by itself: a wake would lift the hold.
@@ -480,6 +481,20 @@ def deliver(e, text, outcome, by, h=None):
     e.update(state="delivered", delivered=_ts())
     _save(e, h)
     return True
+
+
+def sent_back(wpid, to, h=None):
+    """``wpid`` returned the work of the packet ``to`` (upward.py): its request for it is out
+    again, so a ``wait`` on it waits, and the next result answers it."""
+    batch = executor.batch_of(journal.read(to.journal_path).records)
+    for e in entries(h, wpid=wpid):
+        if (e.get("to") or {}).get("wpid") == to.wpid and e["state"] in ("delivering", "delivered") \
+                and e["to"].get("batch", 1) == batch - 1:
+            for k in ("note", "outcome", "result", "delivered"):
+                e.pop(k, None)
+            e["to"]["batch"] = batch
+            e.update(state="open", returned=e.get("returned", 0) + 1)
+            _save(e, h)
 
 
 def finished(e):

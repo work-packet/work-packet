@@ -274,8 +274,12 @@ def _review(e, pkt, x):
         "not the owner: it gives no new permission to push, merge, release or spend.\n\n" \
         "What it checked: %s\n\nWhat is missing: %s\n\nDo that, check it, and finish with a new " \
         "report." % (e["name"], x["checked"].strip(), x["todo"].strip())
-    return actions.continue_(pkt, text, by=BY + e["name"], archive_outline=False, force=True,
-                             defer=True)
+    res = actions.continue_(pkt, text, by=BY + e["name"], archive_outline=False, force=True,
+                            defer=True)
+    if res.code == executor.OK:
+        from . import requests
+        requests.sent_back(e["root"], pkt)
+    return res
 
 
 def _answer(e, pkt, xs):

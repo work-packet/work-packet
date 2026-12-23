@@ -221,3 +221,32 @@ def test_a_step_that_asks_for_money_asks_you_at_once(gate, fake, monkeypatch):
     executor.admin(kid, "continue", instruction="Do it.", by="me")
     assert executor.step(kid.path).code == 0
     assert views.ball(kid.load_status()[0])["kind"] == "question"
+
+
+def test_a_returned_request_is_waited_for_again(gate, monkeypatch):
+    """The planner returns the work and waits for it: it must sleep until it is back."""
+    from work_packet import requests, waiting
+    boss, kid = _root("boss"), _root("kid")
+    requests._save({"id": "r", "title": "Do it", "state": "open", "sent": "2026-01-01T00:00:00Z",
+                    "from": {"project": "boss", "wpid": boss.wpid, "path": boss.path},
+                    "to": {"project": "kid", "wpid": kid.wpid, "path": kid.path, "batch": 1}})
+
+    def later():
+        monkeypatch.setenv("WPK_NOW", schema.format_timestamp(clock.now() + timedelta(minutes=5)))
+    _done()
+    scheduler._sync_requests(None)
+    assert requests.get(boss.wpid, "r")["state"] == "delivered" and len(notes.queued(boss)) == 1
+    _set("boss", state="SLEEPING", reason=None, wake_at="2999-01-01T00:00:00Z", waiting_on=["request:r"],
+         wait_mode="all")
+    assert waiting.wake_due(boss, boss.load_status()[0])            # what went wrong: due at once
+    _do(gate, review=BACK)
+    assert not waiting.wake_due(boss, boss.load_status()[0])
+    later()
+    scheduler._sync_requests(None)
+    assert boss.load_status()[0]["state"] == "SLEEPING"
+    _done()
+    later()
+    scheduler._sync_requests(None)
+    assert boss.load_status()[0]["state"] == "RUNNABLE"
+    assert len(notes.queued(boss)) == 2                             # once, not twice
+    assert requests.get(boss.wpid, "r")["state"] == "delivered"

@@ -38,13 +38,14 @@ KINDS = ("sub", "result")
 OPEN_ITEMS_MAX = 2000
 BEFORE_MAX = 4000
 
-INSTRUCTION = """This is a check-in. Packets this one handed work to have reported: see "From \
+INSTRUCTION = """This is a check-in. Packets this one handed work to have reported, or the owner \
+has marked one done or dropped it: see "From \
 other packets" in the prompt. Nobody is here to talk to.
 
 1. Read state/outline.md and state/env.md if they exist, and any plan they or "Last step's \
 summary" name.
 2. For each report: read the whole report at its path, then run the check that proves the \
-work, where there is one. Tick the outline item, or say what failed. Open items that belong \
+work, where there is one. Tick the outline item, or say what failed. One the owner marked done needs no check. Open items that belong \
 in the plan go in the plan; others go in `follow_ups:`.
 3. Then do what the plan calls for, as "Check-ins" in the protocol says: send the next \
 requests the owner has approved, ask the owner, wait for what is still out, or finish. \
@@ -370,6 +371,8 @@ def _report(tree, e, p, meta, rec, reqs, h):
         batch = executor.batch_of(records)
         for r in reqs:                  # the request's own result is this stop's note
             rk = "%s--%s" % (r["from"]["wpid"], r["id"])
+            if r.get("returned"):       # out again: this is a new result
+                rk += "--%d" % r["to"].get("batch", 1)
             if r["to"].get("wpid") == e["root"] and r["to"].get("batch", 1) == batch and \
                     r["from"]["wpid"] == up.wpid and rk not in used and \
                     r["state"] in ("open", "delivering", "delivered"):
