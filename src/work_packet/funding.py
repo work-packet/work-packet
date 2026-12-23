@@ -215,11 +215,9 @@ CHARTER_CAP = 8000
 
 
 def rules(top):
-    """The approved rules: ``AGENTS.md``'s "Learned" section."""
-    p = os.path.join(os.path.dirname(os.path.dirname(decisions.folder(top))), "AGENTS.md")
-    if not os.path.exists(p):
-        return ""
-    return fsutil.read_text(p).partition("\n## Learned\n")[2].split("\n## ")[0].strip()
+    """The rules in force: ``AGENTS.md``'s "Learned" section, without suspended ones."""
+    from . import rules as r
+    return r.in_force(top)
 
 
 LEAD = """You run this project for its owner. The charter below says what it is for and what you may
@@ -251,6 +249,9 @@ def brief(entry, h=None):
                     CHARTER_CAP))
         from . import upward
         out.append(("Waiting for your decision", upward.section(entry, h), CHARTER_CAP))
+        if mine:
+            from . import rules as r
+            out.append(("The owner's decisions, to learn from", r.section(top), CHARTER_CAP))
     sec = rules(top)
     if sec:
         out.append(("The project's rules (approved by the owner)",

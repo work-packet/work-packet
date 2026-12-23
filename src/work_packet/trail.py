@@ -114,6 +114,7 @@ def _answers(name, w, recs):
                    else None, "together": len(qs), "note": bool(r.get("note")),
                    "kind": q.get("kind"), "weight": q.get("weight"),
                    "recommend": q.get("recommend"), "answer": a,
+                   "general": q["id"] in (r.get("general") or ()),
                    "how": decisions.answered(q, a, r.get("taken") or ()) if a else "left blank",
                    "starts_work": bool(q.get("request") or q.get("plan")),
                    "grants": bool(q.get("grants")), "sets": bool(q.get("sets"))}
@@ -203,6 +204,7 @@ def _median(xs):
 def report(where, top):
     """A few lines on cost, questions and waiting. The data can answer much more."""
     steps, events, asks = (load(where, f) for f in (STEPS, EVENTS, ANSWERS))
+    asks = [a for a in asks if a.get("kind") != "rule"]     # wpk's own (rules.py)
     if not steps:
         return "no runner steps recorded"
     cost = sum(s.get("cost_usd") or 0 for s in steps)

@@ -14,7 +14,7 @@ DRAFTS = os.path.join(".setup", "next")    # <project>/.setup/next/<wpid>.{md,js
 
 
 def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, force=False,
-           via=None, preset=None):
+           via=None, preset=None, general=()):
     """Answer a ``NEEDS_INPUT`` packet: grant what yes-answers grant, apply the
     settings the answers pick (``sets``), then hand it off.
 
@@ -22,7 +22,8 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, fo
     every unanswered question gets its ``recommend``. ``force``: a request a yes
     sends goes to its project even with uncommitted changes there. ``via``: where it was
     answered (board, console, cli); ``preset``: the ids the form had
-    filled in with the recommendation, where agreeing may mean nothing.
+    filled in with the recommendation, where agreeing may mean nothing. ``general``: the
+    ids whose answer holds for the whole project, not only here (``rules.py``).
     """
     by = by or executor._who()
     qs = questions.of_packet(pkt)
@@ -81,7 +82,8 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, fo
         done.append("sent request %s to %s" % (rid, requests._where(e)))
     out = executor.admin(pkt, "handoff", note=note, answers=got, by=by,
                          taken=sorted(set(got) - set(questions.fill(qs, answers))),
-                         via=via, preset=preset)
+                         via=via, preset=preset,
+                         general=[g for g in general or () if g in got])
     if out.code != executor.OK:
         return out
     if usd:
@@ -91,6 +93,13 @@ def answer(pkt, answers=None, note=None, take_recommendations=False, by=None, fo
         except (OSError, ValueError, KeyError) as ex:
             done.append("the $%g was NOT added (%s): use `wpk fund %s %g`" % (
                 usd, ex, top["name"], usd))
+    for q in qs:
+        if q.get("rule") and got.get(q["id"]):
+            from . import rules
+            try:
+                done.append(rules.decide(decisions.of_packet(pkt), q["rule"], got[q["id"]]))
+            except (OSError, ValueError) as ex:
+                done.append("the rule was not recorded: %s" % ex)
     decisions.after_answer(pkt)
     n = len(got)
     msg = "answered %d of %d question%s" % (n, len(qs), "" if len(qs) == 1 else "s")

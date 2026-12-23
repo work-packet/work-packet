@@ -203,7 +203,8 @@ def of_packet(pkt):
     qs = normalise((fm or {}).get("ask"))
     if not qs and meta.get("reason"):          # asked by an older wpk: the reason is the question
         qs = normalise(meta["reason"])
-    return qs
+    from . import rules
+    return qs + rules.ask(pkt)                 # drafts of the project's rules wait for a round
 
 
 def fill(qs, answers, take_recommendations=False):

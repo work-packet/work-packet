@@ -2083,6 +2083,27 @@ def cmd_tree(args) -> int:
     return _outcome(getattr(ptree, op)(e, executor._who(), **kw))
 
 
+def cmd_rules(args) -> int:
+    """``wpk rules <packet>`` (docs/project-learning.md §4)."""
+    from . import decisions, rules
+    e = _entry_of(args.target)
+    top = decisions.head(e) if e else None
+    if top is None:
+        return _err("%s is not in a managed project" % args.target)
+    if args.adopt is None and args.reject is None:
+        print(rules.text(top))
+        return 0
+    if _owners_only("decide the project's rules"):
+        return 2
+    said = (rules.OWN + " " + args.message if args.message else "yes") \
+        if args.adopt is not None else "no%s" % (": " + args.message if args.message else "")
+    try:
+        print(rules.decide(top, args.adopt if args.adopt is not None else args.reject, said))
+    except (ValueError, OSError) as ex:
+        return _err(str(ex))
+    return 0
+
+
 def cmd_decisions(args) -> int:
     """``wpk decisions <packet>`` (docs/project-learning.md §3)."""
     from . import decisions, trail
@@ -2220,7 +2241,8 @@ def cmd_answer(args) -> int:
         return _err(str(ex))
     return _outcome(actions.answer(pkt, answers, note=note,
                                    take_recommendations=args.take_recommendations,
-                                   force=args.force, via="cli", preset=()))
+                                   force=args.force, via="cli", preset=(),
+                                   general=args.project_wide))
 
 
 def cmd_next(args) -> int:
@@ -3629,6 +3651,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="dollars of this gate at which the top packet reports (default 2/3)")
     p.set_defaults(func=cmd_fund)
 
+    p = sub.add_parser("rules", help="a managed project's rules, and the drafts waiting for you",
+                       description="The project drafts rules from your answers; you decide. "
+                       "Drafts also come with its next questions, and on the board's Tree page.")
+    p.add_argument("target", help="WPID (or unique prefix), project name or directory")
+    g = p.add_mutually_exclusive_group()
+    g.add_argument("--adopt", type=int, metavar="N", help="adopt draft N; -m: in your words")
+    g.add_argument("--reject", type=int, metavar="N", help="turn draft N down; -m: why")
+    p.add_argument("-m", "--message")
+    p.set_defaults(func=cmd_rules)
+
     p = sub.add_parser("decisions", help="what you decided in a managed project, and how well "
                        "it can be predicted",
                        description="docs/project-learning.md §3. Brings docs/dev/decisions.md of "
@@ -3725,6 +3757,8 @@ def build_parser() -> argparse.ArgumentParser:
                        "sees each question with its answer.")
     p.add_argument("target", help="WPID (or unique prefix), project name, or a packet directory")
     p.add_argument("answers", nargs="*", metavar="id=answer")
+    p.add_argument("-p", "--project-wide", action="append", default=[], metavar="ID",
+                   help="the answer to ID holds for the whole managed project")
     p.add_argument("-r", "--take-recommendations", action="store_true",
                    help="answer every question not given with its recommendation")
     g = p.add_mutually_exclusive_group()

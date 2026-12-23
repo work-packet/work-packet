@@ -240,7 +240,9 @@ def handoff_section(handoffs):
             out += ["", "They committed %d change%s in `work/%s` since the last step:" % (
                 len(lines), "" if len(lines) == 1 else "s", repo), ""]
             out += ["- `%s`" % ln for ln in lines]
-        qs, answers = r.get("questions") or [], r.get("answers") or {}
+        answers = r.get("answers") or {}
+        qs = [q for q in r.get("questions") or []       # a drafted rule left blank just waits
+              if answers.get(q.get("id")) or not q.get("rule")]
         if qs and (len(qs) > 1 or answers):
             out += ["", "The last step asked, and the answers:", ""]
             for i, q in enumerate(qs, 1):

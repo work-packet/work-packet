@@ -17,7 +17,7 @@ is current when a packet stops or is closed, and the row stays when the packet i
 import os
 
 from . import (actions, clock, decisions, executor, frontmatter, fsutil, journal, layout, lineage,
-               notes, questions, registry, report, schema, trail, views)
+               notes, questions, registry, report, rules, schema, trail, views)
 from .packet import Packet
 from .tomlio import load_toml, save_toml
 
@@ -217,7 +217,8 @@ def view(entry, h=None):
     return {"top": top["name"], "managed": bool(man), "tree": top.get("tree"),
             "why": top.get("tree_reason"), "at": top.get("tree_at"),
             "fund": f.text() if f else None, "rows": out, "usd": total,
-            "folder": decisions.folder(top) if man else None}
+            "folder": decisions.folder(top) if man else None,
+            "drafts": len(rules.pending(top)) if man else 0}
 
 
 STATES = {"hold": "on hold", "frozen": "frozen", "thaw": "thawing: only %s runs"}
@@ -230,7 +231,11 @@ def text(v):
         s = STATES[v["tree"]]
         head += "; " + (s % v["top"] if "%s" in s else s) + " since " + str(v["at"]) + (
             " (%s)" % v["why"] if v["why"] else "")
-    out = [head] + ([v["fund"]] if v["fund"] else []) + [""]
+    out = [head] + ([v["fund"]] if v["fund"] else [])
+    if v.get("drafts"):
+        out.append("%d drafted rule%s for you: `wpk rules %s`" % (
+            v["drafts"], "" if v["drafts"] == 1 else "s", v["top"]))
+    out.append("")
     w = max(2 * r["depth"] + len(r["name"]) for r in v["rows"])
     s = max(len(r["state"]) for r in v["rows"])
     for r in v["rows"]:

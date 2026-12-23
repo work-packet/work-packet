@@ -305,6 +305,11 @@ def _decided(pkt, n, d):
         upward.queue(pkt, n, d, started)
     except Exception:           # noqa: BLE001 - the commit stands; the subs go to the owner
         log.exception("queueing what %s decided", pkt.wpid[:8])
+    from . import rules
+    try:
+        rules.commit(pkt, n, d.get("rules"), started)
+    except Exception:           # noqa: BLE001
+        log.exception("keeping the rules %s drafted", pkt.wpid[:8])
 
 
 def _wake_parent(pkt):
@@ -698,6 +703,11 @@ def _validate_pending(pkt, st=None):
         if why:
             return None, ".pending/memento.md: %s: %s" % (
                 "review" if mm.get("review") else "answer", why)
+    if mm.get("rules"):
+        from . import rules
+        why = rules.of_step(pkt, mm["rules"])
+        if why:
+            return None, ".pending/memento.md: rules: %s" % why
     kind = clock.parse_resume(mm["resume"]).kind
     if kind == "done":
         left = _open_items(os.path.join(pkt.pending_dir, "state", "outline.md"))
@@ -1183,6 +1193,8 @@ def _run(pkt, st, meta, body, n, a, lease, now, prof):
         decision["size"] = mm["size"]
     if mm.get("send"):
         decision["send"] = list(mm["send"])
+    if mm.get("rules"):
+        decision["rules"] = list(mm["rules"])
     if mm.get("review") or mm.get("answer"):
         from . import upward
         decision.update({k: list(mm[k]) for k in ("review", "answer") if mm.get(k)},
@@ -1365,7 +1377,7 @@ def _archive_report(pkt, batch):
 
 def admin(pkt, op, note=None, answers=None, by=None, instruction=None,
           archive_outline=None, carry_session=False, force=False, reason=None,
-          stopped=False, defer=False, taken=(), via=None, preset=None):
+          stopped=False, defer=False, taken=(), via=None, preset=None, general=()):
     """``pause``: RUNNABLE or SLEEPING to PAUSED. ``wake``: SLEEPING to RUNNABLE
     (a note that should not wait, docs/interaction.md §6a). ``resume``: NEEDS_INPUT, PAUSED or
     FAILED to RUNNABLE. ``handoff``: the same as ``resume``, with an optional note
@@ -1483,6 +1495,8 @@ def admin(pkt, op, note=None, answers=None, by=None, instruction=None,
                 rec["via"] = via
             if preset is not None:
                 rec["preset"] = list(preset)
+            if general:
+                rec["general"] = list(general)
             if note and note.strip():
                 rec["note"] = note.strip()
         else:

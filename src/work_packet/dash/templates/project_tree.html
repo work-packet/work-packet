@@ -17,6 +17,20 @@
   <td>{{ r.outcome or "" }}{% if r.checked %}<br><span class="muted">Checked: {{ r.checked }}</span>{% endif %}</td></tr>
 {% endfor %}
 </table>
+{% if rules %}
+<h2>Rules</h2>
+{% if rules.wait %}<div class="panel ask"><p style="margin-top:0"><strong>{{ rules.wait|length }} drafted, for you to decide.</strong> Every step of the project reads the rules you adopt. You can change the words first.</p>
+{% for x in rules.wait %}<form class="act" method="post" action="/p/{{ e.name|urlencode }}/rules" style="margin:0 0 12px">
+  <input type="hidden" name="csrf" value="{{ csrf or '' }}"><input type="hidden" name="draft" value="{{ x.draft }}"><input type="hidden" name="was" value="{{ x.text or '' }}">
+  <div>{{ {"add": "New rule", "change": "Change " ~ x.rule, "retire": "Retire " ~ x.rule}[x.do] }} <span class="muted">({{ x.because|join(", ") }}) {{ x.why }}</span></div>
+  {% if x.do != "retire" %}<textarea name="text" aria-label="the rule">{{ x.text }}</textarea>{% endif %}
+  <div class="row"><button class="go primary" name="op" value="adopt">{{ "Retire it" if x.do == "retire" else "Adopt" }}</button><button class="go" name="op" value="reject">No</button></div>
+</form>{% endfor %}</div>{% endif %}
+{% if rules.have %}<table class="pk"><tr><th>Rule</th><th></th><th>From</th></tr>
+{% for r in rules.have %}<tr><td class="nm">{{ r.id }}</td><td>{{ r.text }}{% if r.suspended %} <strong>{{ r.suspended }}</strong>{% endif %}</td><td class="muted">{{ r.because|join(", ") }}</td></tr>{% endfor %}</table>
+{% elif not rules.wait %}<p class="muted">None yet.</p>{% endif %}
+<p class="muted"><code>{{ rules.file }}</code></p>
+{% endif %}
 {% if v.folder %}<p class="muted">Decisions, budget and history: <code>{{ v.folder }}</code></p>
 {% else %}<p class="muted">Not a managed project, so closed packets are not kept here.</p>{% endif %}
 {% endblock %}

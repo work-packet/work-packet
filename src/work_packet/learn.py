@@ -83,7 +83,10 @@ def corrections(h=None):
         out.append({"id": cid, "text": " ".join(text.split()), "project": project,
                     "wpid": wpid, "t": t or "", "kind": kind})
 
+    from . import decisions
     for e in registry.entries(h):
+        if decisions.head(e, h) is not None:    # a managed project drafts its own (rules.py)
+            continue
         try:
             wpids = sorted(os.listdir(layout.runs_dir(e["path"])))
         except OSError:

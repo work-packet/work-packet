@@ -31,7 +31,7 @@ What was decided, oldest first: by the owner, or by a parent packet citing the c
 one. (docs/project-learning.md)
 """
 _ENTRY = re.compile(r"^### (D-(\d+)) · (\S+) · (\S+)$", re.M)
-_FIELD = re.compile(r"^- (Choices|Recommended|Because|Answered|By|Overturns|Note|Source): (.*)$", re.M)
+_FIELD = re.compile(r"^- (Choices|Recommended|Because|Answered|Applies to|By|Overturns|Note|Source): (.*)$", re.M)
 SAME, DIFFERS, BULK, NONE = ("same as the recommendation", "differs from the recommendation",
                              "took the recommendations in one go", "nothing was recommended")
 
@@ -122,11 +122,14 @@ def collect(entries):
                         not isinstance(qs, list) or checkin.automatic(r.get("by")):
                     continue
                 for q in qs:
+                    if isinstance(q, dict) and q.get("rule"):
+                        continue        # rules.jsonl has it (rules.py)
                     a = ans.get(q.get("id")) if isinstance(q, dict) else None
                     if isinstance(a, str) and a.strip():
                         out.append({"q": q, "answer": a, "note": r.get("note"), "t": r["t"],
                                     "name": e["name"], "by": PARENT if str(
                                         r.get("by")).startswith("parent:") else "owner",
+                                    "general": q["id"] in (r.get("general") or ()),
                                     "how": answered(q, a, r.get("taken") or ()),
                                     "key": "%s %s %s" % (w, r["t"], q["id"])})
     return sorted(out, key=lambda x: (x["t"], x["name"]))
@@ -142,7 +145,8 @@ def _format(n, x):
     out += ["**A:** " + _line(x["answer"]), ""]
     for k, v in (("Choices", " | ".join(_line(c) for c in q.get("choices") or ())),
                  ("Recommended", q.get("recommend")), ("Because", q.get("why")),
-                 ("Answered", x["how"]), ("By", x.get("by") or "owner"), ("Overturns", x.get("overturns")), ("Note", x.get("note")),
+                 ("Answered", x["how"]),
+                 ("Applies to", "the whole project" if x.get("general") else None), ("By", x.get("by") or "owner"), ("Overturns", x.get("overturns")), ("Note", x.get("note")),
                  ("Source", "%s %s" % (x["name"], x["key"]))):
         if v:
             out.append("- %s: %s" % (k, _line(v)))
@@ -166,6 +170,7 @@ def parse(text):
                     "choices": [c for c in d.get("choices", "").split(" | ") if c],
                     "recommend": d.get("recommended"), "why": d.get("because"),
                     "by": d.get("by") or "owner", "overturns": d.get("overturns"),
+                    "general": bool(d.get("applies to")),
                     "how": d.get("answered"), "note": d.get("note"),
                     "name": d.get("source", "").split(" ")[0],
                     "key": d.get("source", "").partition(" ")[2]})
@@ -255,6 +260,8 @@ def overturn(entry, did, answer, h=None):
                   "kind": d["kind"]}, "answer": answer, "how": "changed by the owner", "t": t,
             "overturns": did, "name": d["name"], "key": "overturn %s %s" % (t, did)}))
     new, told = "D-%03d" % n, []
+    from . import rules
+    off = rules.suspend(entry, did, (d["note"] or "") if d["by"] == PARENT else "", h)
     e = registry.get(d["name"], h)
     text = "The owner changed %s, now %s. The question was: %s\nIt was answered: %s\nThe answer " \
         "is now: %s\nFind what was done on the old answer, and put it right." % (
@@ -262,6 +269,8 @@ def overturn(entry, did, answer, h=None):
     if d["by"] == PARENT:
         text += "\nIt had been settled from this: %s\nDo not settle anything else from those " \
             "words until the owner has changed or confirmed them; propose the change." % d["note"]
+    if off:
+        text += "\nSuspended with it: %s." % ", ".join(off)
     for x in {x["name"]: x for x in (e, e and lineage.parent(e, h), entry) if x}.values():
         notes.add(Packet(layout.run_dir(x["path"], x["root"])), text, "owner", urgent=True)
         told.append(x["name"])

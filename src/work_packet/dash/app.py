@@ -1256,7 +1256,34 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
     async def project_tree(request, e, now, kw):
         from .. import ptree
         v = await run_in_threadpool(ptree.view, e, home)
-        return await arender(request, "project_tree.html", v=v, **kw)
+        r = await run_in_threadpool(_rules_of, e)
+        return await arender(request, "project_tree.html", v=v, rules=r, **kw)
+
+    def _rules_of(e):
+        from .. import decisions, rules
+        top = decisions.head(e, home)
+        return top and {"have": rules.parse(rules._agents(top)), "wait": rules.pending(top),
+                        "file": rules.path(top)}
+
+    async def rules_post(request):
+        """Adopt or turn down a drafted rule (rules.py)."""
+        from .. import decisions, executor, rules
+        e = entry(request)
+        top = decisions.head(e, home) if e else None
+        if top is None:
+            return not_found(request, "project %s" % request.path_params["project"])
+        f = await form(request)
+        one = lambda k: (f.get(k) or [""])[0].strip()
+        try:
+            n = int(one("draft"))
+            said = "yes" if one("op") == "adopt" else "no"
+            if one("op") == "adopt" and one("text") and one("text") != one("was"):
+                said = rules.OWN + " " + one("text")
+            msg = await run_in_threadpool(rules.decide, top, n, said, home)
+            out = executor.Outcome(executor.OK, msg)
+        except (ValueError, OSError) as ex:
+            out = executor.Outcome(executor.USAGE, str(ex))
+        return back("/p/%s/tree" % urllib.parse.quote(e["name"]), out, poke_runner=False)
 
     async def project_settings(request, e, now, kw):
         bs = registry.boards(home)
@@ -1355,7 +1382,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                             if k.startswith("o.") and v[0].strip()})
             out = await run_in_threadpool(actions.answer, pkt, answers, note,
                                           op == "recommend", by, one("force") == "1",
-                                          "board", sorted(k[2:] for k in f if k.startswith("p.")))
+                                          "board", sorted(k[2:] for k in f if k.startswith("p.")),
+                                          sorted(k[2:] for k in f if k.startswith("g.")))
         elif op == "note":
             out = await run_in_threadpool(actions.note, pkt, note, by, one("wake") == "1")
         elif op == "checkpoint":        # where it stands (docs/session-checkpoint.md §3)
@@ -3499,6 +3527,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         Route("/p/{project}/steps", project_page(project_steps)),
         Route("/p/{project}/cost", project_page(project_cost)),
         Route("/p/{project}/tree", project_page(project_tree)),
+        Route("/p/{project}/rules", rules_post, methods=["POST"]),
         Route("/p/{project}/settings", project_page(project_settings)),
         Route("/p/{project}/console", project_page(project_console)),
         Route("/p/{project}/{wpid}", packet),

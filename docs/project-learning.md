@@ -113,15 +113,30 @@ and defects found later, which need a place to be said.
 1. **Ask.** A sub has a question. The parent looks for a rule or decision that settles it.
 2. **Settle.** If one does, the parent answers and cites it. If not, the question comes to you.
 3. **Record.** wpk writes the decision. No model is involved, so nothing is lost or reworded.
-4. **Generalise.** At its next check-in the parent asks of each new `project` decision: does this change a rule, add one, or
-   contradict one? It drafts the change.
-5. **Approve.** You see drafted rules together, at a gate or once a week, as a diff of `AGENTS.md`. A rule that is not approved
-   is not used.
+4. **Generalise.** The top packet's next step is shown each new decision of yours, once, and asks: does this change a rule, add
+   one, or contradict one? It drafts the change (`rules:` in its memento) and carries on.
+5. **Approve.** Drafts come with the next questions the top packet asks you, and are on the Tree page and in `wpk rules` at any
+   time. A draft that is not approved is not used.
 6. **Use.** Rules in force go in the prompt of every step in the tree, beside the board notes. Decisions do not; a step looks
    them up when it needs one.
 7. **Correct.** When you overturn an answer, the rule behind it is suspended and the packets that relied on it are told.
 
 An answer that **differs** from the recommendation is worth the most. The parent must say what it had missed, not just note the new answer.
+
+### Drafted rules (built 2026-12-23)
+
+`rules.py`; the log is `docs/dev/rules.jsonl`.
+
+- **What a new rule must rest on:** two of your decisions, or one you marked "holds for the whole project" on the answer form
+  (`wpk answer -p ID`). wpk refuses the draft otherwise. A parent's own answers never count, or the project would teach itself its
+  guesses.
+- **Your answer:** yes, no, or `rule: ...` with your own words. "Take the recommendations" never adopts a rule, and a blank one
+  is asked again next time. A draft you turned down is not offered again in the same words.
+- **In the file:** `- **R-004** the rule. (D-007, D-012)`. Lines you write yourself are read by every step too, but only numbered
+  ones can be changed by a draft or suspended.
+- **Suspended:** overturning a decision suspends the rules that rest on it. Steps stop reading them, and the top packet is asked to
+  draft a change or retire them.
+- **`learn.py`** no longer makes proposals from packets in a managed project. Other projects keep it.
 
 **Only the top packet writes the project's rules.** Subs propose in their reports. One writer avoids conflicting rules.
 
@@ -175,8 +190,8 @@ files are the record; the history store's `edge` table is filled from them and c
 | L0 (built) | `decisions.md` and `data/` kept up to date; kinds; blank decisions | an old tree's answers and steps filled in |
 | L0b | The charter's gates and envelope enforced (T2 of `managed-trees.md`) | work stops at the envelope; fewer questions ask to start work |
 | L1 | `packets.toml`, `wpk tree`, links kept after closing | rebuild a tree, close a sub, and it is still there |
-| L2 | "Applies to" on the answer form; drafted rules; approval; the top packet's "Learned" section in every step's prompt. Turn `learn.py`'s proposals off | the same question is not asked twice in one tree |
-| L3 | Parents answer what the charter or a rule settles (T4) | overturned answers stay rare |
+| L2 (built) | "Applies to" on the answer form; drafted rules; approval; the top packet's "Learned" section in every step's prompt. `learn.py`'s proposals off for managed projects | the same question is not asked twice in one tree |
+| L3 (built) | Parents answer what the charter or a rule settles (T4) | overturned answers stay rare |
 | L4 | Expiry, starting from another project | |
 
 **The main test:** questions per $100 should fall while overturned answers stay flat. If both move, the project has only stopped asking.

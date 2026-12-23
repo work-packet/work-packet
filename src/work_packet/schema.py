@@ -45,7 +45,7 @@ REASON_DONE = "done"              # marked done or dropped while the runner had 
 REASON_CLAIMED = "claimed"        # opened in VS Code: yours until you hand it back
 
 MEMENTO_FIELDS = ("resume", "reason", "ask", "spawn", "item", "size", "follow_ups",
-                  "send", "review", "answer")
+                  "send", "review", "answer", "rules")
 ITEM_MAX = 80
 MEMENTO_LATER = {"every": "Stage 2", "wait": "Stage 3"}
 SPAWN_FIELDS = ("name", "instruction", "copy", "model")
@@ -606,6 +606,9 @@ def validate_memento(meta, body, proposal=True):
         elif "ask" in meta or (r is not None and r.kind in ("done", "fail")):
             out.append(_err("send", "cannot go with ask:, or with resume: done or fail"))
     out += _validate_upward(meta)
+    if "rules" in meta:
+        from . import rules
+        out += [_err("rules", p) for p in rules.validate(meta["rules"])]
     if "size" in meta and not is_name(meta["size"]):
         out.append(_err("size", "must be the name of a job size, such as look"))
     if r is not None and r.kind not in ("done", "fail") and not body.strip():

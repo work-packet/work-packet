@@ -8,11 +8,11 @@
   {% set decide = qs|rejectattr("weight", "equalto", "confirm")|list %}
   {% set confirm = qs|selectattr("weight", "equalto", "confirm")|list %}
   {% set blank = decides_blank(e) %}
-  {% for q in decide %}{{ question(e, wpid, q, qs|length > 1, false, blank) }}{% endfor %}
+  {% for q in decide %}{{ question(e, wpid, q, qs|length > 1, false, blank, blank) }}{% endfor %}
   {% if confirm %}
   <details class="confirms"{{ " open" if not decide }}>
     <summary>{{ confirm|length }} to confirm{{ ", filled in with its recommendations" if confirm|length > 1 else ", filled in with its recommendation" }}: {% for q in confirm %}<code>{{ q.id }}</code>{{ ", " if not loop.last }}{% endfor %}</summary>
-    {% for q in confirm %}{{ question(e, wpid, q, true, true) }}{% endfor %}
+    {% for q in confirm %}{{ question(e, wpid, q, true, true, false, blank) }}{% endfor %}
   </details>
   {% endif %}
   {% if not resolve_ok %}<p class="muted resolve" style="font-size:12.5px">Hard to follow? Talk it through in a new Claude session that reads the agent's notes for you and answers when you agree: <code>wpk resolve {{ wpid[:8] }}</code> in a terminal (a VS Code terminal in the packet folder works).</p>{% endif %}
@@ -44,7 +44,7 @@
 {# One question: what is asked, the situation, what it rests on, each choice's cost.
    ``fill``: a confirm, so a typed answer starts as the recommendation. ``blank``: nothing is
    picked beforehand (a managed project: docs/project-learning.md). ``p.<id>`` says it was. #}
-{% macro question(e, wpid, q, show_id, fill=false, blank=false) -%}
+{% macro question(e, wpid, q, show_id, fill=false, blank=false, managed=false) -%}
 <div class="q">
   {% if q.recommend and ((q.choices and not blank and q.recommend in q.choices) or (fill and not q.choices)) %}<input type="hidden" name="p.{{ q.id }}" value="1">{% endif %}
   <div class="text">{% if show_id %}<code>{{ q.id }}</code> {% endif %}{{ ask_links(e, wpid, q.q) }}</div>
@@ -60,6 +60,7 @@
   {% if q.tradeoffs %}<ul class="tradeoffs">{% for w, t in q.tradeoffs.items() %}<li><strong>{{ w }}</strong>: {{ ask_links(e, wpid, t) }}</li>{% endfor %}</ul>{% endif %}
   <input type="text" name="a.{{ q.id }}" {% if fill and q.recommend %}value="{{ q.recommend }}"{% endif %} placeholder="{{ q.recommend or 'your answer' }}" aria-label="answer to {{ q.id }}">
   {% endif %}
+  {% if managed and not q.rule %}<label class="muted" style="font-size:12.5px;display:block;margin-top:4px"><input type="checkbox" name="g.{{ q.id }}" value="1"> My answer holds for the whole project, not only here</label>{% endif %}
   <div class="muted" style="font-size:12px">
     {% if q.recommend %}Recommends: <strong>{{ q.recommend }}</strong>{{ " because " ~ q.why if q.why }}.{% endif %}
     {% if q.grants %}A yes allows {% for t in q.grants %}<code>{{ t }}</code>{{ ", " if not loop.last }}{% endfor %}.{% endif %}
