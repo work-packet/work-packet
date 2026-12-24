@@ -88,6 +88,36 @@ The open space is one view of all of a person's long-running work,
 agents and tools, grouped by the piece of work it serves, with a
 record that stays.
 
+## 3b. Why it exists: a shared protocol, not one invented per task (2026-12-23)
+
+> Give an agent a long task and it will invent a way to keep notes,
+> plan, and ask for help. The next agent has to work that out, and no
+> tool can rely on it. work-packet makes it a shared protocol: any agent
+> or person can pick the work up, and ordinary software can schedule it,
+> track it, and route its questions.
+
+This is the argument beneath the hook (§3), not a replacement for it.
+
+- **A protocol, not only a schema.** The file layout is the smaller
+  part. The rest is behaviour: who owns the work, how a question is
+  asked and answered, how a child reports up, when the next step runs.
+- **One format, so ordinary code can act on it.** `wpk` checks what a
+  step leaves behind, schedules the next one, enforces budgets and
+  routes questions without asking a model what a file means. With an
+  improvised `PROGRESS.md`, only another model can do that.
+- **What it promises.** A new agent knows where to look and what it must
+  leave behind. It does not promise that the last agent wrote a good
+  memento: the form is checked, the content is not.
+- **What not to claim.** Each piece has a precedent (Ralph, ExecPlans,
+  Agent Inbox, Gas Town; `method.md`). Claim the combination.
+
+**The objection:** models are getting good at improvising this. For one
+agent on one task, that may be enough. The case for a protocol is many
+tasks, vendors, people and months.
+
+**Not yet shown:** that a packet makes pickup better than an agent's own
+notes. See the open test in §6.
+
 ## 4. The message, in order
 
 1. **The benefit users feel now:** run many long jobs at once (agents,
@@ -169,6 +199,14 @@ both ways:
 - **Hand-offs happen, even a few:** the exchange story holds. Push the
   spec, the checker and the cheap ways in (plugin, CI action), as §7
   plans.
+
+**Open: the pickup test (§3b), not run yet.** Stop the same task midway,
+once kept as a packet and once with the agent's own notes. Give each to
+a fresh agent, with the same model and budget, several times over.
+Compare the cost to the first useful action, the work repeated and the
+decisions contradicted. If the agent's own notes do as well, drop the
+pickup claim and rest §3b on what ordinary software can do with a fixed
+format.
 
 Until then, build in the order that serves both: record first, then
 the view onto it.
