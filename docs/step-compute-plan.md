@@ -7,15 +7,15 @@ busy whatever the job size. This plan tells steps what they have, has them repor
 
 | Step | What | State |
 |---|---|---|
-| P1 | Notice a finished step in 3 s, not 15 s | built, not installed |
-| P2 | Context limit 140k on Opus 5.5 and 5.6 | built, not installed |
-| P3 | Commands may run 45 minutes | built, not installed |
-| P4 | Each step is told its cores and memory, and how the last step used them | built, not installed |
-| P5 | A step reports how much compute the next one can use | built, not installed |
-| P6 | Memory goes up after an out-of-memory kill | built, not installed |
+| P1 | Notice a finished step in 3 s, not 15 s | installed 2026-12-24 |
+| P2 | Context limit 140k on Opus 5.5 and 5.6 | installed 2026-12-24 |
+| P3 | Commands may run 45 minutes | installed 2026-12-24 |
+| P4 | Each step is told its cores and memory, and how the last step used them | installed 2026-12-24 |
+| P5 | A step reports how much compute the next one can use | installed 2026-12-24 |
+| P6 | Memory goes up after an out-of-memory kill | installed 2026-12-24 |
 
-To install: put the new version on the shared wpk, then in the home's config.toml set `[sched] step_cpus = 8` and
-`[sched.slurm] poll = "3s"`, and restart wpkd. In that order: the old version rejects `step_cpus`.
+Installed 2026-12-24 (`bcc3239`): the new version went on the shared wpk, then the home's config.toml got `[sched] step_cpus = 8` and
+`[sched.slurm] poll = "3s"`, then wpkd was restarted. Keep that order elsewhere: the old version rejects `step_cpus`.
 
 Built differently from the text below: the claims are kept in the journal and are not on the board yet. Out-of-memory is only
 noticed on SLURM, not on LSF.
