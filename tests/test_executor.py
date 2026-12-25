@@ -190,7 +190,7 @@ def test_runs_to_completion_and_spawns(fresh):
     ("error", "reported an error"),
     ("bad-memento", ".pending/memento.md"),
     ("no-summary", "summary.md"),
-    ("bad-resume", "Stage 2"),
+    ("bad-resume", "wpk schedule add"),
 ])
 def test_failed_attempt(fresh, fake, fault, why):
     proj, root = fresh

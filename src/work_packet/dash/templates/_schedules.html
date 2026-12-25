@@ -1,0 +1,23 @@
+{#- A project's schedules (docs/schedules.md). Import "with context" (csrf). -#}
+{% macro state(r) -%}
+<span class="state {{ {"running": "RUNNING", "overdue": "FAILED", "held": "NEEDS_INPUT", "scheduled": "SLEEPING"}.get(r.status, "PAUSED") }}">{{ {"held": "WAITS"}.get(r.status, r.status|upper) }}</span>
+{%- endmacro %}
+
+{% macro acts(e, r) -%}
+<form class="act" method="post" action="/p/{{ e.name|urlencode }}/schedules/{{ r.name|urlencode }}" style="display:inline"><input type="hidden" name="csrf" value="{{ csrf or '' }}">
+{% if r.status != "stopped" %}{% if r.status != "running" %}<button class="mini" name="op" value="run" title="Run it now; the schedule stays as it is">Run now</button>{% endif %}
+{% if r.paused %}<button class="mini" name="op" value="resume" title="What was missed is not caught up">Resume</button>{% else %}<button class="mini" name="op" value="pause" title="No more runs until you resume it">Pause</button>{% endif %}{% endif %}</form>
+{%- endmacro %}
+
+{% macro table(e, rows, owner) -%}
+<table class="kv">{% for r in rows %}
+<tr><td>{{ state(r) }}</td>
+<td><a href="/p/{{ e.name|urlencode }}/schedules/{{ r.name|urlencode }}"><strong>{{ r.name }}</strong></a> every {{ r.every }}{% if r.next %} · next {{ r.next }}{% endif %}
+{% if r.new %}<span class="state COMPLETED">NEW OUTPUT</span>{% endif %}
+<div class="muted"><code>{{ r.what[:120] }}</code></div>
+{% if r.status == "overdue" %}<div class="err">Nothing has started it. Is the runner on?</div>{% endif %}
+{% if r.run_text %}<div>{{ r.run_text }}</div>{% endif %}
+<div class="{{ 'err' if r.failing else 'muted' }}">{{ "last: " ~ r.last_text if r.last_text else "never run" }}</div></td>
+<td>{% if owner %}{{ acts(e, r) }}{% endif %}</td></tr>
+{% endfor %}</table>
+{%- endmacro %}

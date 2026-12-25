@@ -34,7 +34,7 @@ def test_parse_resume(expr, want):
     ("at", "expected 'at"),
     ("at tomorrow", "not an ISO 8601"),
     ("on 10 Jan", "Stage 2"),
-    ("every monday 08:00", "Stage 2"),
+    ("every monday 08:00", "wpk schedule add"),
     ("wait", "expected 'wait"),
     ("wait foo bar", "expected 'wait"),
     ("wait children, x", "list names instead"),
@@ -142,7 +142,7 @@ def test_resolve_local_zone(monkeypatch):
 
 
 def test_resolve_rejects():
-    with pytest.raises(ResumeError, match="Stage 2"):
+    with pytest.raises(ResumeError, match="wpk schedule add"):
         clock.resolve("every monday", at("2026-10-21T18:00:00Z"), "UTC")
     with pytest.raises(ResumeError, match="unknown time zone"):
         clock.resolve("in 1 day", at("2026-10-21T18:00:00Z"), "Mars/Olympus")

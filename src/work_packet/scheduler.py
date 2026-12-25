@@ -78,10 +78,14 @@ def due(entries, now=None):
 
 
 def next_wake(entries, after=None):
-    """The earliest ``wake_at`` of a ``SLEEPING`` packet, or None. With ``after``,
-    only those later than it."""
+    """The earliest ``wake_at`` of a ``SLEEPING`` packet or due time of a schedule, or
+    None. With ``after``, only those later than it."""
+    from . import schedules
     best = None
     for e in entries:
+        t = schedules.next_due(e["path"])
+        if t is not None and (after is None or t > after) and (best is None or t < best):
+            best = t
         pdir = layout.runs_dir(e["path"])
         try:
             names = os.listdir(pdir)
@@ -122,6 +126,7 @@ def tick(entries, jobs=1, until_idle=False, max_steps=None, report=lambda r: Non
         budget = None if max_steps is None else max_steps - len(res.ran)
         if budget is not None and budget <= 0:
             break
+        d.commands()                    # a schedule's command starts with no step due
         items, _ = d.context()
         if not items:
             break
@@ -137,10 +142,16 @@ def tick(entries, jobs=1, until_idle=False, max_steps=None, report=lambda r: Non
 
 def _sync_requests(home, background=False):
     """Bring back the results of finished requests (docs/delegation.md §5), send those an
-    approved plan queued (``background``: in a thread, since a new project may clone), then
+    approved plan queued (``background``: in a thread, since a new project may clone), run
+    the schedules that are due (``schedules.sync``), then
     tell parents about their sub-packets (``checkin.sync``). Never raises:
     a request that can't be delivered now is tried again on the next pass."""
-    from . import checkin, requests, transitions, upward
+    from . import checkin, requests, schedules, transitions, upward
+    try:
+        for name, msg in schedules.sync(home):
+            log.info("%s: %s", name, msg)
+    except Exception:                  # noqa: BLE001
+        log.exception("schedules")
     try:
         for name, msg in upward.run(home):
             log.info("parents: %s %s", name, msg)

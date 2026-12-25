@@ -431,7 +431,7 @@ def glance(c):
     question, failure or review, the sessions that need you, the jobs that ended)."""
     b = c["ball"]
     needs = (1 if b["kind"] in views.NEEDS_YOU else 0) + len(c.get("sessions") or ()) + \
-        len(c.get("job_items") or ())
+        len(c.get("job_items") or ()) + len(c.get("sched_items") or ())
     return {"name": c["name"], "ball": b, "driver": c.get("driver"), "column": c["column"],
             "needs": needs, "jobs": len(c.get("jobs") or ()),
             "url": "/p/%s" % urlquote(c["name"])}
@@ -443,7 +443,22 @@ def _long_jobs(pkt, keep=20):
     return [dict(r, text=longjobs.state_text(r), command=longjobs.command(r),
                  said=longjobs.signals(r)[-5:], tail=longjobs.tail(r, 40), on=r["state"] != longjobs.ENDED,
                  dir=longjobs._dir(r))
-            for r in reversed(longjobs.of_packet(pkt)[-keep:])]
+            for r in reversed(longjobs.own(pkt)[-keep:])]
+
+
+def schedule_url(project, item):
+    """Where a schedule's attention item leads: its page, which marks it seen."""
+    p = "/p/%s" % urlquote(project)
+    return "%s/schedules/%s" % (p, item["schedule"]) if item.get("schedule") else p + "#schedules"
+
+
+def _schedules(entry, meta, now):
+    """(its armed schedules, their attention items), as ``job_state`` has them."""
+    from .. import schedules
+    try:
+        return schedules.armed(entry["path"], meta, now), schedules.items(entry["path"])
+    except (OSError, ValueError, KeyError):
+        return [], []
 
 
 def job_state(entry):
@@ -540,8 +555,9 @@ def card(entry, now=None, nodes=None):
     sessions = session_items(entry)
     plan = planning.get(entry)
     running_jobs, job_items = job_state(entry)
-    column = views.column(facts, lease, here, running_jobs)
-    ball = views.ball(facts, lease, here, running_jobs)
+    scheds, sched_items = _schedules(entry, facts, now)
+    column = views.column(facts, lease, here, running_jobs, scheds)
+    ball = views.ball(facts, lease, here, running_jobs, scheds=scheds)
     counts = {}
     for n in nodes:
         counts[n["state"]] = counts.get(n["state"], 0) + 1
@@ -590,6 +606,7 @@ def card(entry, now=None, nodes=None):
         "css": COLUMN_CLASS[column] + (" Failed" if ball["kind"] == "failure" else ""),
         "ball": ball, "driver": views.driver(facts, lease, here), "present": here,
         "jobs": running_jobs, "job_items": job_items,
+        "schedules": scheds, "sched_items": sched_items,
         "sessions": sessions, "agents": agents(entry),
         # your planning fields (docs/collaboration.md §9.2)
         "plan": plan, "due": planning.due_text(plan),
@@ -700,8 +717,14 @@ def card_signature(entry, paths, home_sig):
     from .. import jobs, presence
     p = entry["path"]
     out = [home_sig]
-    for f in ("project.toml", "kickoff.md", "prompt.md", presence.DIR, "jobs"):
+    for f in ("project.toml", "kickoff.md", "prompt.md", presence.DIR, "jobs", "schedules.toml"):
         out.append(_sig(os.path.join(p, f)))
+    if out[-1]:                         # it has schedules: each one's state
+        try:
+            names = sorted(os.listdir(os.path.join(p, "schedules")))
+        except OSError:
+            names = []
+        out += [_sig(os.path.join(p, "schedules", n, "state.json")) for n in names]
     out.append(_sig(planning.path_of(entry)))
     out.append(_sig(layout.runs_dir(p)))
     for d in paths:
@@ -1010,6 +1033,9 @@ def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
     # Jobs that ended since you looked (W7): a failure is a failure, the rest a review.
     attention += [{"kind": "job", "card": c, "item": it} for c in cards
                   for it in c.get("job_items") or ()]
+    # A schedule's new output, or its failures (docs/schedules.md).
+    attention += [{"kind": "schedule", "card": c, "item": it} for c in cards
+                  for it in c.get("sched_items") or ()]
     # At risk of missing a due date (§9.3): a decision for you, never pushed.
     attention += [{"kind": "atrisk", "card": c, "item": risk_item(c)} for c in cards
                   if c.get("at_risk")]
@@ -1038,7 +1064,7 @@ def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
     order = {"needs": 0, "failed": 0, "blocked": 0, "trouble": 1, "stalled": 1, "stuck": 1,
              "atrisk": 1,
              "done": 2, "stopped": 2, "yourturn": 3, "stale": 3, "rot": 4, "closeable": 4}
-    attention.sort(key=lambda a: order.get(a["kind"], 2) if a["kind"] != "job" else
+    attention.sort(key=lambda a: order.get(a["kind"], 2) if a["kind"] not in ("job", "schedule") else
                    1 if a["item"]["failed"] else 2)       # stable: in-kind order kept
     for a in attention:
         a["key"] = attention_key(a)
@@ -1048,7 +1074,8 @@ def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
     fails = [c["root"]["updated"] for c in failed if c["root"] and c["root"].get("updated")]
     agent = cols["Working: agent"]
     running = [c for c in agent if c["running"]]
-    sleepers = [c for c in cols["Waiting"] if c["root"] and c["root"]["state"] == "SLEEPING"]
+    sleepers = [c for c in cols["Waiting"] if c["root"] and (
+        c["root"]["state"] == "SLEEPING" or c["ball"]["kind"] == "scheduled")]
     rows = []
     for b in side:
         mine = [c for v in cols.values() for c in v if c["board"] == b["name"]]
@@ -1090,7 +1117,8 @@ def overview(cols, broken, side, burn, now=None, coming=8, outstanding=None):
         # What runs next: the queued (due now), then the sleepers by wake time.
         "coming": ([c for c in agent if not c["running"]] + sleepers)[:coming],
         "more_coming": max(len(agent) - len(running) + len(sleepers) - coming, 0),
-        "next_wake": sleepers[0]["root"]["next"].split(", ")[-1] if sleepers else "",
+        "next_wake": next((c["root"]["next"].split(", ")[-1] for c in sleepers
+                           if c["root"]["state"] == "SLEEPING"), ""),
     }
 
 
@@ -1103,7 +1131,8 @@ def region(a):
     ``act`` (it waits on you), ``review`` (finished, unread) or ``tidy`` (housekeeping)."""
     if a["kind"] in TIDY_KINDS:
         return "tidy"
-    if a["kind"] in REVIEW_KINDS or (a["kind"] == "job" and not a["item"]["failed"]):
+    if a["kind"] in REVIEW_KINDS or (a["kind"] in ("job", "schedule") and
+                                        not a["item"]["failed"]):
         return "review"
     return "act"
 
@@ -1290,7 +1319,8 @@ def packet(entry, wpid, now=None):
         "pausing": _pausing(pkt),
         "taken_by": meta.get("taken_by"), "taken": _ts(meta.get("taken")),
         # whose move it is (docs/collaboration.md §4.1), for the Now line
-        "ball": views.ball(meta or {"state": "?"}, live, here),
+        "ball": views.ball(meta or {"state": "?"}, live, here, scheds=_schedules(entry, meta, now)[0]
+                           if wpid == entry.get("root") else ()),
         "driver": views.driver(meta, live, here), "present": here,
         "agents": agents(entry, wpid),
         "hooks": _hooks(entry) if wpid == entry.get("root") else None,

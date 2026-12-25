@@ -134,6 +134,12 @@ def _forget(jid, h=None):
         pass
 
 
+def own(pkt):
+    """``of_packet`` without a schedule's runs (schedules.py): those are the project's, so no
+    prompt tells of them, ``wait jobs`` leaves them out and the packet can finish without them."""
+    return [r for r in of_packet(pkt) if not r.get("schedule")]
+
+
 def find(pkt, name):
     """The packet's newest job with this name or id, or None."""
     got = [r for r in of_packet(pkt) if name in (r["name"], r["id"])]
@@ -159,8 +165,9 @@ def _over(what, asked, cap, key, value):
 
 
 def submit(pkt, cmd, time_s, name=None, size=None, cpus=None, mem=None, cwd=None, by=None, h=None,
-           env=None):
-    """Ask for a job. Returns its record, QUEUED: the scheduler starts it."""
+           env=None, schedule=None):
+    """Ask for a job. Returns its record, QUEUED: the scheduler starts it. ``schedule``: the
+    run of a schedule it is, ``{"name", "n"}`` (schedules.py)."""
     from . import registry
     from .packet import user
     from .project import project_of
@@ -199,7 +206,9 @@ def submit(pkt, cmd, time_s, name=None, size=None, cpus=None, mem=None, cwd=None
                     if x not in taken)
     if any(r["name"] == name and r["state"] != ENDED for r in mine):
         raise LongJobError("job %s has not ended: wait for it, cancel it, or use another name" % name)
-    for r in [r for r in mine if r["state"] == ENDED][:-KEEP]:
+    tag = (schedule or {}).get("name")      # each schedule's runs, and the packet's own, apart
+    for r in [r for r in mine if r["state"] == ENDED and
+              (r.get("schedule") or {}).get("name") == tag][:-KEEP]:
         import shutil
         shutil.rmtree(_dir(r), ignore_errors=True)
     jid = uuid.uuid4().hex[:8]
@@ -208,6 +217,8 @@ def submit(pkt, cmd, time_s, name=None, size=None, cpus=None, mem=None, cwd=None
          "step": int(env["WPK_STEP"]) if (env.get("WPK_STEP") or "").isdigit() else None,
          "by": by or user(), "size": z.name, "cpus": n, "mem_mb": mb, "time_s": int(time_s),
          "submitted": _ts(), "n": (mine[-1].get("n", 0) + 1) if mine else 1, "state": QUEUED}
+    if schedule:
+        r["schedule"] = dict(schedule)
     os.makedirs(_dir(r))
     keep = {k: v for k, v in env.items() if not _ENV_DROP.search(k)}
     keep["WPK_WPID"] = pkt.wpid
@@ -475,7 +486,7 @@ def resolve(pkt, target):
     """A ``wait`` target, ``job:<name>[:started]`` or ``jobs``, by id: (list, None) or
     (None, why)."""
     if target == "jobs":
-        got = ["job:" + r["id"] for r in of_packet(pkt) if r["state"] != ENDED]
+        got = ["job:" + r["id"] for r in own(pkt) if r["state"] != ENDED]
         return (got, None) if got else (None, "wait jobs, but no job of this packet is running")
     _, name, *rest = target.split(":")
     r = find(pkt, name)
@@ -503,7 +514,7 @@ def spoke(pkt, target):
 
 
 def unfinished(pkt):
-    return [r["name"] for r in of_packet(pkt) if r["state"] != ENDED]
+    return [r["name"] for r in own(pkt) if r["state"] != ENDED]
 
 
 # --- telling --------------------------------------------------------------------------------------
@@ -548,7 +559,7 @@ def section(pkt, step):
     """The prompt's "Jobs": what has not ended, and what ended since a step was told. Notes
     what it shows, so a signal wakes the packet once."""
     out = []
-    for r in of_packet(pkt):
+    for r in own(pkt):
         p = os.path.join(_dir(r), "shown.json")
         shown, said = _read(p) or {}, signals(r)
         if r["state"] == ENDED and shown.get("ended", step) != step:

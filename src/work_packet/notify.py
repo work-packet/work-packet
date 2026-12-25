@@ -3,7 +3,8 @@ phone when something needs you and you aren't looking, and a digest of the rest.
 
 Only a **question** (the runner asked you something) and a **blocked** session
 (Claude waits on a permission prompt) push, and only past their threshold, when
-no web VS Code tab on that project is visible, and when you haven't snoozed it.
+no web VS Code tab on that project is visible, and when you haven't snoozed it. A
+schedule's new output or failure pushes if the schedule says so (docs/schedules.md).
 "Your turn" never pushes (D5). Each item pushes once; past ``max_per_hour`` the
 rest wait for the digest. Everything else that needs you (finished work to
 review, a failure, your turn) goes to the digest, if you turned one on:
@@ -74,6 +75,8 @@ def items(cols, now=None):
               "item": it} for c in cards for it in c.get("sessions") or ()]
     rows += [{"kind": "job", "card": c, "item": it} for c in cards
              for it in c.get("job_items") or ()]
+    rows += [{"kind": "schedule", "card": c, "item": it} for c in cards
+             for it in c.get("sched_items") or ()]
     rows += [{"kind": "atrisk", "card": c, "item": data.risk_item(c)} for c in cards
              if c.get("at_risk")]
     rows += [{"kind": c["unread"]["kind"], "card": c} for c in cards if c.get("unread")]
@@ -84,6 +87,8 @@ def items(cols, now=None):
         typ = TYPE.get(a["kind"], "notify")
         if a["kind"] == "job":
             typ = "failure" if a["item"]["failed"] else "review"
+        if a["kind"] == "schedule":
+            typ = "failure" if a["item"]["failed"] else "output"
         if a.get("item"):
             since, text = a["item"].get("since"), a["item"]["text"]
         else:
@@ -95,8 +100,10 @@ def items(cols, now=None):
                 "ready for you: open it in VS Code" if a["kind"] == "ready" else "stopped"
         out.append({"key": data.attention_key(a), "type": typ,
                     "project": c["name"], "text": text, "since": since or now,
+                    "push": a["kind"] == "schedule" and a["item"]["push"],
                     "url": "/p/%s/jobs/%s" % (c["name"], a["item"]["job"])
-                    if a["kind"] == "job" else "/p/%s?open=%s" % (c["name"], _ide_how())
+                    if a["kind"] == "job" else data.schedule_url(c["name"], a["item"])
+                    if a["kind"] == "schedule" else "/p/%s?open=%s" % (c["name"], _ide_how())
                     if a["kind"] == "ready" else "/p/%s" % c["name"],
                     "seen": any(r.get("kind") == "ide-web" and r.get("visible")
                                 for r in c.get("present") or ())})
@@ -117,7 +124,10 @@ def pushable(it, cfg, now, browser=False):
     come already past ``attention.BLOCKED_AFTER_S``. Nothing pushes while a web VS
     Code tab on its project is visible (``seen``): you are looking at it. "ready"
     (a packet made for you: docs/agent-dispatch.md §6.3) goes to the browser, and
-    to ntfy only with ``[notify] ready = true``."""
+    to ntfy only with ``[notify] ready = true``. ``push``: a schedule with ``--notify
+    push`` has new output or failed (docs/schedules.md)."""
+    if it.get("push"):                  # an editor on the project does not show it
+        return True
     if it["type"] == "ready":
         return not it.get("seen") and (browser or bool(cfg.get("ready")))
     if it["type"] not in PUSH or it.get("seen"):
@@ -189,7 +199,8 @@ def _link(cfg, url):
 
 def _title(it):
     return {"question": "%s asks you" % it["project"],
-            "blocked": "%s: Claude is blocked" % it["project"]}.get(
+            "blocked": "%s: Claude is blocked" % it["project"],
+            "output": "%s: new output" % it["project"]}.get(
         it["type"], "%s: %s" % (it["project"], it["type"]))
 
 

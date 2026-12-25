@@ -609,6 +609,20 @@ Not yet: jobs aren't picked up from a plain terminal without `wpk run`
 (`work-sessions.md` stage 2's shell marks), and nothing keeps the board from
 closing a shell that is still running a job.
 
+## Schedules: every so often
+
+    wpk schedule add collect --every "monday 05:41" --output "data/*.json" -- python3 tools/collect.py
+    wpk schedule add report --every month --step "Write the monthly report" --notify push
+
+The first runs a command, with no model. The second hands the packet a task. Either belongs to the
+project: a failed run doesn't end it, missed runs catch up once, and marking the project done stops it.
+The card reads *Scheduled*, and the packet page lists each schedule with **Run now** and **Pause**.
+
+You are told of **new output**, not of runs: a file `--output` matches that is new or changed, a line
+the script says with `wpk job signal "..."`, or a step's report. It shows under Review, one row per
+schedule, until you open the schedule's page; a failure shows under Act. `--notify push` also pushes
+both, and `--notify quiet` keeps new output to the page. More: `docs/schedules.md`.
+
 ## Your packet in Claude Code's status line
 
 With the hooks on, a Claude session in a packet folder shows one line in its

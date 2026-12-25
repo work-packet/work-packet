@@ -119,8 +119,8 @@
   <div class="divider">next up</div>
   <ul class="alist">
   {% for c in w.coming %}
-    <li class="arow"><div class="l1">{% if c.ball.kind == "queued" %}<span class="state RUNNABLE">QUEUED</span>{% else %}<span class="state SLEEPING">WAKES</span>{% endif %} {{ pz.badge(c, short=True) }}<a href="/p/{{ c.name|urlencode }}"><strong>{{ c.name }}</strong></a>{% if many %} <a class="bd" href="/b/{{ c.board|urlencode }}">{{ c.board }}</a>{% endif %}</div>
-      <div class="l2 muted">{% if c.ball.kind == "queued" %}due now{% if not runner %}: runner off, start the dash with --run or use <code>wpk tick</code>{% endif %}{% else %}{{ c.root.next if c.root }}{% endif %}</div>
+    <li class="arow"><div class="l1">{% if c.ball.kind == "queued" %}<span class="state RUNNABLE">QUEUED</span>{% elif c.root and c.root.state != "SLEEPING" %}<span class="state SLEEPING">SCHEDULED</span>{% else %}<span class="state SLEEPING">WAKES</span>{% endif %} {{ pz.badge(c, short=True) }}<a href="/p/{{ c.name|urlencode }}"><strong>{{ c.name }}</strong></a>{% if many %} <a class="bd" href="/b/{{ c.board|urlencode }}">{{ c.board }}</a>{% endif %}</div>
+      <div class="l2 muted">{% if c.ball.kind == "queued" %}due now{% if not runner %}: runner off, start the dash with --run or use <code>wpk tick</code>{% endif %}{% elif c.root and c.root.state != "SLEEPING" %}{{ c.ball.text }}{% else %}{{ c.root.next if c.root }}{% endif %}</div>
       <div class="acts">{{ pz.button(c, "/#running") }}</div></li>
   {% endfor %}
   {% if w.more_coming %}<li class="muted empty">and {{ w.more_coming }} more · <a href="/sched">scheduler</a></li>{% endif %}

@@ -16,6 +16,7 @@
 {% elif a.kind == "done" %}{% if c.lifecycle == "open" %}<span class="state COMPLETED" title="The runner finished: look it over, then mark it done or hand it the next thing">REVIEW</span>{% else %}<span class="state COMPLETED">DONE</span>{% endif %}
 {% elif a.kind == "stopped" %}<span class="state COMPLETED" title="Stopped by a limit">STOPPED</span>
 {% elif a.kind == "job" %}<a class="state {{ 'FAILED' if a.item.failed else 'COMPLETED' }}" href="/p/{{ c.name|urlencode }}/jobs/{{ a.item.job }}" title="A command you ran for it ended">JOB</a>
+{% elif a.kind == "schedule" %}<a class="state {{ 'FAILED' if a.item.failed else 'COMPLETED' }}" href="{{ schedule_url(c.name, a.item) }}" title="{{ 'A scheduled run failed; the next one still runs' if a.item.failed else 'A schedule has new output' }}">{{ "SCHEDULE" if a.item.failed else "NEW OUTPUT" }}</a>
 {% elif a.kind == "atrisk" %}<span class="state NEEDS_INPUT" title="It may miss its due date: decide what gives">AT RISK</span>
 {% elif a.kind == "rot" %}<span class="state idle" title="Parked and untouched for longer than its priority allows: pick it up, lower it, or drop it">STALE</span>
 {% elif a.kind == "closeable" %}{% if a.item.clean %}<span class="state idle" title="Done, and its last check found nothing outstanding">READY TO CLOSE</span>{% else %}<span class="state idle" title="Done, but its folder holds work that is nowhere else">NOT SAVED</span>{% endif %}
@@ -31,7 +32,7 @@
 {% elif a.kind == "stuck" %}{% set parts = [] %}{% for ch in a.pkt.children %}{% set _ = parts.append(ch.short ~ " is " ~ ch.state) %}{% endfor %}{% set t = (a.pkt.name or a.pkt.short) ~ " sleeps, but " ~ parts|join(", ") %}
 {% elif a.kind in ("done", "stopped") %}{% set t = c.unread.outcome or ("finished" if a.kind == "done" else "stopped") %}
 {% else %}{% set t = a.item.text %}{% endif %}
-<span class="ell{{ ' err' if a.kind == 'failed' or (a.kind == 'job' and a.item.failed) }}" title="{{ t }}">{{ t }}</span>
+<span class="ell{{ ' err' if a.kind == 'failed' or (a.kind in ('job', 'schedule') and a.item.failed) }}" title="{{ t }}">{{ t }}</span>
 {%- endmacro %}
 
 {% macro when(a) -%}{% set c = a.card %}
@@ -53,6 +54,7 @@
   {% elif a.kind == "stuck" %}<button class="mini primary" form="{{ id }}" title="Run it now">Wake</button>
   {% elif a.kind in ("done", "stopped") %}<a class="mini primary" href="/p/{{ c.name|urlencode }}" title="Read what it did (opening it marks it seen)">Review</a>
   {% elif a.kind == "job" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/jobs/{{ a.item.job }}">Open</a>
+  {% elif a.kind == "schedule" %}<a class="mini primary" href="{{ schedule_url(c.name, a.item) }}" title="Its runs and their output (opening it marks it seen)">Open</a>
   {% elif a.kind in ("blocked", "yourturn", "stale") %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/{{ c.root.wpid }}#vscode-sessions">Open</a>
   {% elif a.kind == "atrisk" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/compose" title="Give the runner more of it now">Hand off</a>
   {% elif a.kind == "rot" %}<a class="mini primary" href="/p/{{ c.name|urlencode }}/compose" title="Give it to the runner">Hand off…</a>

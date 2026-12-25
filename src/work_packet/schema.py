@@ -39,6 +39,7 @@ REVIEWS = ("each", "failure", "never")
 # and pause requests name their own).
 REASON_SETUP = "setup"            # made without an instruction (project.py)
 REASON_BY_HAND = "by hand"
+REASON_NEW = "created with --paused"
 REASON_STUDIO = "studio"          # taken for the studio (executor.take)
 REASON_HELD = "held"
 REASON_DONE = "done"              # marked done or dropped while the runner had it

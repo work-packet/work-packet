@@ -155,11 +155,12 @@ def _word(e, m, h):
     if views.lifecycle(m) != "open":
         return "accepted by its parent" if _judged(e).get("by") == "packet" else \
             m.get("lifecycle") or "done"
-    b = views.ball(m, views._live(_root(e), clock.now()))
+    from . import schedules
+    b = views.ball(m, views._live(_root(e), clock.now()), scheds=schedules.armed(e["path"], m))
     return {"question": "asks you", "failure": "failed", "review": "for you to review",
             "parent": "with its parent", "children": "waits on its sub-packets",
             "queued": "queued", "working": "running" if b["who"] == "agent" else "yours now",
-            "scheduled": "asleep", "external": "waits on a job"}.get(b["kind"], b["text"])
+            "scheduled": "asleep" if m.get("state") == "SLEEPING" else "scheduled", "external": "waits on a job"}.get(b["kind"], b["text"])
 
 
 def view(entry, h=None):

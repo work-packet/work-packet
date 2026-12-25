@@ -217,7 +217,8 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
     env.filters.update(age=_age, clock=_clock, epoch=_epoch, inline=_inline, money=_money, secs=_secs, when=_when, bytes=_bytes, tok=_tok, pct=_pct,
                        worker_title=_worker_title)
     stamp = max(os.path.getmtime(os.path.join(HERE, n)) for n in STATIC)
-    env.globals.update(origin_of=data.origin, version=__about__.__version__, refresh_s=REFRESH_S,
+    env.globals.update(schedule_url=data.schedule_url, origin_of=data.origin,
+                       version=__about__.__version__, refresh_s=REFRESH_S,
                        asset_v="%s-%d" % (__about__.__version__, stamp),
                        columns=data.COLUMNS, column_colour=data.COLUMN_COLOUR, ask_text=ask_text,
                        ask_links=_ask_links,
@@ -1197,6 +1198,12 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                                       e["name"]) if is_owner(request) else None
         from .. import jobs, split as split_mod
         jl = await run_in_threadpool(jobs.all_jobs, e["path"])
+        from .. import schedules
+        scheds, scheds_bad = [], None
+        try:
+            scheds = await run_in_threadpool(schedules.rows, e["path"], None, now)
+        except (schedules.ScheduleError, OSError, ValueError, KeyError) as ex:
+            scheds_bad = str(ex)
         sv = await run_in_threadpool(split_mod.view, e, home)
         auto = request.query_params.get("open")    # just made: open it (collaboration.md W1)
         # Where the root packet stands, running or not (docs/outline-on-packet-page.md).
@@ -1205,7 +1212,7 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
                       autoopen=auto if auto in ("ide-web", "ide-desktop", "studio") else None,
                       autosize=request.query_params.get("size") or None,
                       jobs=jl[:10], more_jobs=max(len(jl) - 10, 0), now_t=time.time(),
-                      is_owner=is_owner(request), sv=sv,
+                      is_owner=is_owner(request), sv=sv, scheds=scheds, scheds_bad=scheds_bad,
                       span=views.span, jobs_label=jobs.label,
                       on=registry.board_of(e, [b["name"] for b in bs]),
                       tl=data.timeline(kw["tasks"], now), **kw)
@@ -2254,6 +2261,81 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         return await arender(request, "job.html", e=e, j=d, log=log, cmd=jobs.quote(d["cmd"]),
                       live=d["state"] == "running",
                       took=views.span((d["end"] or time.time()) - d["start"]))
+
+    async def schedule_page(request):
+        """One schedule and its runs (docs/schedules.md). Opening it is seeing its new
+        output and failures."""
+        from .. import schedules
+        e, name = entry(request), request.path_params["name"]
+        if e is None:
+            return not_found(request, "project %s" % request.path_params["project"])
+
+        def read():
+            r = next((r for r in schedules.rows(e["path"]) if r["name"] == name), None)
+            if r is None:
+                return None
+            tz = schedules._zone(schedules._tz(e["path"]))
+            unseen = (schedules._state(e["path"], name).get("news") or {}).get("runs", 0)
+            got = [dict(x, when=schedules.local(x.get("start") or x["end"], tz),
+                        due_l=schedules.local(x["due"], tz), end_l=schedules.local(x["end"], tz))
+                   for x in schedules.runs(e["path"], name)]
+            return r, got, {x["n"] for x in [x for x in got if x.get("news")][:unseen]}
+        try:
+            hit = await run_in_threadpool(read)
+        except schedules.ScheduleError as ex:
+            return PlainTextResponse("%s\n" % ex, status_code=409)
+        if hit is None:
+            return not_found(request, "schedule %s" % name)
+        r, got, fresh = hit
+        if is_owner(request):
+            await run_in_threadpool(schedules.mark_seen, e["path"], name)
+        return await arender(request, "schedule.html", e=e, r=r, runs=got, fresh=fresh,
+                             folder=schedules.folder(e["path"], r), span=views.span,
+                             is_owner=is_owner(request), live=r["status"] == "running")
+
+    async def schedule_post(request):
+        """**Run now**, **Pause** and **Resume** a schedule."""
+        from .. import executor, schedules
+        e, name = entry(request), request.path_params["name"]
+        if e is None:
+            return not_found(request, "project %s" % request.path_params["project"])
+        to = "/p/%s#schedules" % urllib.parse.quote(e["name"])
+        if not is_owner(request):
+            return back(to, executor.Outcome(executor.USAGE,
+                                             "only the board's owner can change a schedule"),
+                        poke_runner=False)
+        op = ((await form(request)).get("op") or [""])[0]
+        try:
+            if op == "run":
+                await run_in_threadpool(schedules.ask, e["path"], name, who(request))
+                msg = "%s will run now" % name
+            elif op in ("pause", "resume"):
+                await run_in_threadpool(schedules.pause, e["path"], name, op == "pause")
+                msg = "%s: %s" % (name, "paused" if op == "pause" else "on again")
+            else:
+                raise schedules.ScheduleError("no such action")
+        except (schedules.ScheduleError, OSError) as ex:
+            return back(to, executor.Outcome(executor.USAGE, str(ex)), poke_runner=False)
+        return back(to, executor.Outcome(0, msg))
+
+    async def schedule_file(request):
+        """An output file a run recorded; no other."""
+        from .. import schedules
+        e, name = entry(request), request.path_params["name"]
+        rel = request.query_params.get("path", "")
+        p = None
+        if e is not None:
+            try:
+                p = await run_in_threadpool(
+                    lambda: schedules.file_of(e["path"], schedules.get(e["path"], name), rel))
+            except schedules.ScheduleError:
+                pass
+        if p is None:
+            return not_found(request, "output %s" % rel)
+        return file_page(request, e, p, rel, 
+                         lambda d: lambda href: "/p/%s/schedules/%s/file?path=%s" % (
+                             urllib.parse.quote(e["name"]), name, urllib.parse.quote(
+                                 os.path.normpath(os.path.join(d, href)))), editable=False)
 
     async def job_post(request):
         """**Run a command** for the project: ``wpk run`` in its folder, detached."""
@@ -3522,6 +3604,9 @@ def create_app(home=None, runner=None, shells=None, ide_backend=None, agents=Non
         Route("/b/{board}/close-clean", close_clean, methods=["POST"]),
         Route("/p/{project}/jobs", job_post, methods=["POST"]),
         Route("/p/{project}/jobs/{job}", job_page),
+        Route("/p/{project}/schedules/{name}", schedule_page),
+        Route("/p/{project}/schedules/{name}", schedule_post, methods=["POST"]),
+        Route("/p/{project}/schedules/{name}/file", schedule_file),
         Route("/p/{project}/status.json", status_json),
         Route("/p/{project}/{wpid}/live", live_view),
         Route("/p/{project}/{wpid}/file", deliverable),

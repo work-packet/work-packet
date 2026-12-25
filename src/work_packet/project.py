@@ -256,7 +256,7 @@ def new(name, prompt=None, path=None, model=None, tz=None, paused=False, dry_run
     if not prompt:
         st.update(state="PAUSED", reason=SETUP_REASON)
     elif paused:
-        st.update(state="PAUSED", reason="created with --paused")
+        st.update(state="PAUSED", reason=schema.REASON_NEW)
     pkt.save_status(st)
     fsutil.atomic_write(pkt.memento_path, text)
     fsutil.atomic_write(pkt.journal_path, "")

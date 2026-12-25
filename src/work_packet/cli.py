@@ -1428,6 +1428,64 @@ def cmd_todo(args) -> int:
     return 0
 
 
+def cmd_schedule(args) -> int:
+    """``wpk schedule``: run a command or a step every so often (docs/schedules.md)."""
+    from . import registry, schedules
+    from .project import project_of
+    from .sched.home_lease import poke
+    op = args.op or "list"
+    if op not in ("list", "show") and _owners_only("%s a schedule" % op):
+        return 2
+    try:
+        proj = project_of(_packet(args.packet).path)
+        if proj is None:
+            return _err("that packet is in no project")
+        if op == "list":
+            print("\n".join(schedules.lines(proj)))
+            return 0
+        if op == "add":
+            cmd = args.command
+            schedules.add(proj, {
+                "name": args.name, "every": args.every, "command": cmd, "step": args.step,
+                "cwd": args.cwd, "size": args.size, "time": args.time, "output": args.output,
+                "notify": args.notify}, replace=args.replace)
+        elif op == "rm":
+            schedules.remove(proj, args.name)
+            print("removed schedule %s; the record of its runs stays" % args.name)
+            return 0
+        elif op in ("pause", "resume"):
+            if not schedules.pause(proj, args.name, op == "pause"):
+                print("%s is %s already" % (args.name, "paused" if op == "pause" else "on"))
+        elif op == "run":
+            schedules.ask(proj, args.name)
+            print("%s will run now" % args.name if poke() else
+                  "%s will run at the scheduler's next pass (wpk serve, or wpk tick)" % args.name)
+            return 0
+        d = schedules.get(proj, args.name)
+        r = next(r for r in schedules.rows(proj) if r["name"] == d["name"])
+        print("%s: %s, every %s%s\n  %s\n  in %s" % (
+            r["name"], r["status"], r["every"], ", next %s" % r["next"] if r["next"] else "",
+            r["what"], schedules.folder(proj, d)))
+        print("  notify: %s%s" % (d.get("notify", "board"), "; output: %s" % ", ".join(d["output"])
+                                  if d.get("output") else ""))
+        if op == "show":
+            tz = schedules._zone(schedules._tz(proj))
+            if r["run_text"]:
+                print("  now: %s" % r["run_text"])
+            got = schedules.runs(proj, args.name, args.lines)
+            for x in got:
+                print("  %3d  %s%s" % (x["n"], schedules.run_text(x, tz),
+                                       " (on %s)" % x["host"] if x.get("host") else ""))
+            if got and got[0].get("tail"):
+                print("\nThe end of run %d's output:\n%s" % (got[0]["n"], got[0]["tail"]))
+        elif op == "add":
+            poke()                      # it may be due before wpkd would next look
+    except (schedules.ScheduleError, registry.LookupFailed, registry.ConfigError, ValueError,
+            OSError) as e:
+        return _err(str(e))
+    return 0
+
+
 def cmd_run(args) -> int:
     from . import jobs
     cmd = list(args.command)
@@ -3561,6 +3619,40 @@ def build_parser() -> argparse.ArgumentParser:
     j.add_argument("dir")
     p.set_defaults(func=cmd_job)
 
+    p = sub.add_parser("schedule", help="run a command or a step every so often",
+                       description="A schedule belongs to the project; no step has to renew it "
+                       "(docs/schedules.md). With no operation: list them.")
+    p.add_argument("--packet", help="the project (default: the one you are in)")
+    p.set_defaults(func=cmd_schedule, op=None)
+    ssub = p.add_subparsers(dest="op", metavar="<op>")
+    s = ssub.add_parser("add", help='wpk schedule add collect --every "monday 05:41" -- python3 collect.py',
+                        description="Runs a command (after --) or gives the packet a new task (--step).")
+    s.add_argument("name")
+    s.add_argument("--every", required=True, metavar="WHEN",
+                   help="'monday 05:41', 'mon,thu 05:41', 'daily 07:00', 'weekday 08:30', 'month', "
+                   "'month 15 09:00', '4h', '2 days'; in the project's time zone")
+    s.add_argument("--step", metavar="TEXT", help="a new task for the packet, instead of a command")
+    s.add_argument("--output", action="append", metavar="GLOB",
+                   help="files it writes: a new or changed one is news (may be repeated)")
+    s.add_argument("--notify", choices=("quiet", "board", "push"),
+                   help="new output: quiet (only on its page), board (the default) or push")
+    s.add_argument("--time", help="stop the command after this long (default 1h)")
+    s.add_argument("--size", help="the command's job size; a size can name a host")
+    s.add_argument("--cwd", help="where it runs, from the project's folder (default: there)")
+    s.add_argument("--replace", action="store_true", help="change the schedule of that name")
+    for op, text in (("list", "the project's schedules"), ("show", "one, and its runs"),
+                     ("run", "run it now"), ("pause", "stop it for a while"),
+                     ("resume", "go on; what was missed is not caught up"),
+                     ("rm", "remove it; the record of its runs stays")):
+        q = ssub.add_parser(op, help=text)
+        if op != "list":
+            q.add_argument("name")
+        if op == "show":
+            q.add_argument("-n", "--lines", type=int, default=10, help="how many runs")
+    for q in ssub.choices.values():     # after the operation too
+        q.add_argument("--packet", default=argparse.SUPPRESS,
+                       help="the project (default: the one you are in)")
+
     p = sub.add_parser("run", help="run a command as a job of the packet you are in",
                        description="Runs the command as usual (its output here, its exit "
                        "status yours) and, in a packet folder, records it as a job: the "
@@ -4154,7 +4246,16 @@ def _broken_plugin(args):
 
 def main(argv=None) -> int:
     parser = build_parser()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    after = None
+    if argv[:1] == ["schedule"] and "--" in argv:   # argparse would take its options for ours
+        i = argv.index("--")
+        argv, after = argv[:i], argv[i + 1:]
     args, rest = parser.parse_known_args(argv)
+    if getattr(args, "func", None) is cmd_schedule:
+        if after is not None and args.op != "add":
+            parser.error("only `wpk schedule add` takes a command")
+        args.command = after
     if rest and getattr(args, "func", None) is cmd_start and all("=" in r for r in rest):
         args.values += rest           # key=value after an option
     elif rest and getattr(args, "func", None) is cmd_studio \

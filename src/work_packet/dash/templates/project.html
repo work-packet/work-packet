@@ -52,6 +52,11 @@
 {% endif %}
 {% if sv.splits %}<p>Splits of this project:</p><ul>{% for s in sv.splits %}<li><a href="/p/{{ s.name|urlencode }}">{{ s.name }}</a> <span class="muted">· {{ s.state }}{% if s.lifecycle != "open" %} · {{ s.lifecycle }}{% endif %} · branch <code>{{ s.branch }}</code></span></li>{% endfor %}</ul>{% endif %}
 {% endif %}
+{% if scheds or scheds_bad %}{% import "_schedules.html" as scm with context %}
+<h2 id="schedules">Schedules</h2>
+{% if scheds_bad %}<p class="err">{{ scheds_bad }}</p>{% endif %}
+{{ scm.table(e, scheds, is_owner) }}
+{% endif %}
 {% if jobs or is_owner %}
 <h2 id="jobs">Jobs</h2>
 {% if jobs %}<table class="kv">{% for j in jobs %}

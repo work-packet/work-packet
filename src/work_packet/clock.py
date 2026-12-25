@@ -22,7 +22,6 @@ UNITS = {
 # Forms that a later stage adds, and the stage that adds them.
 LATER = {
     "on": "Stage 2",
-    "every": "Stage 2",
 }
 
 _IN_RX = re.compile(r"^in\s+(\d+)\s+([a-z]+)$")
@@ -83,6 +82,9 @@ def parse_resume(expr):
     if head == "ask":
         raise ResumeError("'%s' is not a resume value: ask a question with the memento key "
                           "'ask: <question>' next to resume" % e)
+    if head == "every":
+        raise ResumeError("'%s' is not a resume value: a schedule is the owner's, not the "
+                          "memento's (`wpk schedule add`, docs/schedules.md)" % e)
     if head in LATER:
         raise ResumeError("'%s' is not supported yet: %s adds it" % (e, LATER[head]))
     if head == "in":
@@ -224,3 +226,102 @@ def resolve(resume, committed, tz=None):
     else:
         return state, None
     return state, wake.astimezone(timezone.utc).replace(microsecond=0)
+
+
+# --- recurrence (docs/schedules.md) ---------------------------------------------------------------
+
+DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+EVERY_MIN_S = 300
+EVERY_AT = (9, 0)               # with no time of day
+_AT_RX = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+_STEP_RX = re.compile(r"^(\d+)\s*(m|h|d|w|minutes?|hours?|days?|weeks?)$")
+EVERY_USAGE = "use 'monday 05:41', 'mon,thu 05:41', 'daily 07:00', 'weekday 08:30', " \
+    "'month', 'month 15 09:00', or an interval such as '4h' or '2 days'"
+
+
+@dataclass(frozen=True)
+class Every:
+    kind: str                       # days | month | interval
+    days: tuple = ()                # for "days": 0 is Monday
+    day: int = 1                    # for "month"
+    at: tuple = EVERY_AT            # (hour, minute)
+    seconds: int = 0                # for "interval" of minutes or hours
+    count: int = 0                  # for "interval" of days: calendar days
+
+
+def _weekday(w):
+    got = [i for i, d in enumerate(DAYS) if w == d or w == d + "s" or w == d[:3]]
+    return got[0] if got else None
+
+
+def parse_every(expr):
+    """Parse a recurrence. Raises ResumeError with a message for a person."""
+    if not isinstance(expr, str) or not expr.strip():
+        raise ResumeError("a schedule needs a recurrence: %s" % EVERY_USAGE)
+    low = re.sub(r"\s*,\s*", ",", " ".join(expr.lower().split()))
+    bad = ResumeError("cannot read the recurrence '%s': %s" % (expr.strip(), EVERY_USAGE))
+    m = _STEP_RX.match(low)
+    if m:
+        n, unit = int(m.group(1)), m.group(2)[0]
+        if n <= 0:
+            raise bad
+        if unit in "dw":
+            return Every("interval", count=n * (7 if unit == "w" else 1))
+        secs = n * (60 if unit == "m" else 3600)
+        if secs < EVERY_MIN_S:
+            raise ResumeError("'%s' is too often: 5 minutes is the least" % expr.strip())
+        return Every("interval", seconds=secs)
+    words, at = low.split(), EVERY_AT
+    m = _AT_RX.match(words[-1])
+    if m:
+        at = (int(m.group(1)), int(m.group(2)))
+        words.pop()
+    if words in (["daily"], ["day"]):
+        return Every("days", days=tuple(range(7)), at=at)
+    if words in (["weekday"], ["weekdays"]):
+        return Every("days", days=tuple(range(5)), at=at)
+    if words and words[0] in ("month", "monthly") and len(words) <= 2:
+        day = re.sub(r"(st|nd|rd|th)$", "", words[1]) if len(words) == 2 else "1"
+        if not day.isdigit() or not 1 <= int(day) <= 31:
+            raise bad
+        return Every("month", day=int(day), at=at)
+    if len(words) == 1:
+        days = [_weekday(w) for w in words[0].split(",")]
+        if None not in days:
+            return Every("days", days=tuple(sorted(set(days))), at=at)
+    raise bad
+
+
+def next_due(every, after, tz=None, anchor=None):
+    """The first due time later than ``after`` (aware), as aware UTC. An interval counts
+    from ``anchor`` (default: ``after``); the rest are wall times in ``tz``, resolved as
+    ``_wall`` does across a clock change."""
+    import calendar
+    if isinstance(every, str):
+        every = parse_every(every)
+    if tz is None or isinstance(tz, str):
+        tz = zone(tz)
+    if every.kind == "interval":
+        anchor = anchor or after
+        if every.seconds:
+            n = max(int((after - anchor).total_seconds() // every.seconds) + 1, 1)
+            return (anchor + timedelta(seconds=n * every.seconds)).astimezone(timezone.utc)
+        base = anchor.astimezone(tz).replace(tzinfo=None)
+        n = max((after - anchor).days // every.count, 1)
+        while _wall(base + timedelta(days=n * every.count), tz) <= after:
+            n += 1
+        return _wall(base + timedelta(days=n * every.count), tz)
+    day = after.astimezone(tz).replace(tzinfo=None, hour=every.at[0], minute=every.at[1],
+                                       second=0, microsecond=0)
+    if every.kind == "month":
+        while True:
+            last = calendar.monthrange(day.year, day.month)[1]
+            t = _wall(day.replace(day=min(every.day, last)), tz)
+            if t > after:
+                return t
+            day = day.replace(day=1) + timedelta(days=32)
+    while True:
+        t = _wall(day, tz)
+        if day.weekday() in every.days and t > after:
+            return t
+        day += timedelta(days=1)

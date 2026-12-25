@@ -3,7 +3,9 @@
 > Superseded in part (2026-11-06) by `collaboration.md`: §3.1 (held on
 > PAUSED/NEEDS_INPUT) is generalised to presence and autonomy (§4.4, §5.3).
 
-Status: Draft 1, 2026-10-31. Design only, nothing is built yet.
+Status: Draft 1, 2026-10-31. The *time* source is built, as **schedules**
+(2026-12-25, `schedules.md`, which says where it differs). The other sources
+and the Events tab are not.
 
 ## 1. The question
 

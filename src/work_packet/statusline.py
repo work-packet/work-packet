@@ -27,7 +27,7 @@ def _project(ev):
 
 def describe(proj, now=None):
     """The line for project directory ``proj``."""
-    from . import jobs, layout, lease, presence, views
+    from . import jobs, layout, lease, presence, schedules, views
     from .hookcmd import _root
     from .packet import Packet
     from .tomlio import load_toml
@@ -40,7 +40,7 @@ def describe(proj, now=None):
     running = lz if lz and not lease.is_stale(lz) else None
     here = presence.live(proj, now)
     live = jobs.live(proj)
-    b = views.ball(meta, running, here, live, now)
+    b = views.ball(meta, running, here, live, now, schedules.armed(proj, meta))
     parts = ["wpk %s" % name]
     if b["kind"] in views.NEEDS_YOU:
         parts.append("needs you: %s" % b["text"])
@@ -55,6 +55,9 @@ def describe(proj, now=None):
         bad = sum(1 for it in ended if it["failed"])
         parts.append("%d job%s ended%s" % (len(ended), "s" if len(ended) != 1 else "",
                                             " (%d failed)" % bad if bad else ""))
+    told = schedules.items(proj)
+    if told:
+        parts.append(told[0]["text"][:80] + (" (+%d)" % (len(told) - 1) if len(told) > 1 else ""))
     return " · ".join(parts)
 
 

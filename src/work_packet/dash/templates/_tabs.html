@@ -27,6 +27,7 @@ nav.ptabs a.on { color: var(--ink); border-color: var(--line); background: var(-
 <h1>{{ e.name }}
   {% if card.running %}<span class="state running pulse">RUNNING</span>{% endif %}{{ pz.badge(card) }}
   {% if card.root and card.root.state == "NEEDS_INPUT" and not card.running %}<a class="state NEEDS_INPUT" href="{{ base }}#answer" title="Answer its questions">NEEDS_INPUT</a>
+  {% elif card.root and card.ball and card.ball.kind == "scheduled" and card.root.state != "SLEEPING" %}<a class="state SLEEPING" href="{{ base }}#schedules">SCHEDULED</a>
   {% elif card.root %}<span class="state {{ card.root.state }}">{{ card.root.state }}</span>{% endif %}</h1>
 {% if card.ball %}<div class="nowmain"><span class="muted">Now:</span> {{ {"runner": "the runner is on it", "you": "you have it", "you + runner": "you and the runner are both on it", "nobody": "nobody is on it"}.get(card.driver, card.driver or "nobody is on it") }}
   · <span class="muted">Next:</span> <strong>{{ {"you": "yours", "agent": "the runner's", "scheduled": "scheduled", "external": "a job's", "nobody": "none"}.get(card.ball.who, card.ball.who) }}</strong> ({{ card.ball.text }})</div>{% endif %}

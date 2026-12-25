@@ -92,15 +92,23 @@ def with_parent(meta):
         t > schema.format_timestamp(clock.now())
 
 
-def ball(meta, running=None, present=(), jobs=(), now=None):
+def _open(meta, scheds=()):
+    """``lifecycle``, but a packet that only finished stays open while a schedule of the
+    project goes on: only someone marking it done stops those (docs/schedules.md)."""
+    lc = lifecycle(meta)
+    return "open" if scheds and meta.get("lifecycle") not in ("done", "dropped") else lc
+
+
+def ball(meta, running=None, present=(), jobs=(), now=None, scheds=()):
     """Whose move it is: ``{"who", "kind", "text"}``. ``who``: you, agent,
     scheduled, external or nobody; ``kind`` says why; ``text`` is a short line
     for a card. ``running``: the live lease (``{"step"}``), if a step runs.
     ``present``: the project's live presence records (``presence.live``).
     ``jobs``: its running jobs (``jobs.live``): with nobody on it, and nothing
-    for you to answer, it waits on them (W7)."""
+    for you to answer, it waits on them (W7). ``scheds``: the project's armed
+    schedules (``schedules.armed``): with no other work, it is scheduled."""
     st, why = meta.get("state"), meta.get("reason") or ""
-    lc = lifecycle(meta)
+    lc = _open(meta, scheds)
     if lc != "open":
         return {"who": "nobody", "kind": lc, "text": lc}
     if running:
@@ -135,6 +143,8 @@ def ball(meta, running=None, present=(), jobs=(), now=None):
     if st == "COMPLETED":
         if _unread(meta):
             return {"who": "you", "kind": "review", "text": "the runner finished: review it"}
+        if scheds:
+            return _scheduled(scheds)
         return {"who": "you", "kind": "parked", "text": "finished; mark it done or hand it more"}
     if st == "RUNNABLE":
         if meta.get("waiting_on"):
@@ -150,10 +160,18 @@ def ball(meta, running=None, present=(), jobs=(), now=None):
     if st == "PAUSED":
         if why == schema.REASON_SETUP:
             return {"who": "you", "kind": "parked", "text": "not started"}
+        if scheds and why in (schema.REASON_BY_HAND, schema.REASON_STUDIO, schema.REASON_DONE,
+                              schema.REASON_NEW):
+            return _scheduled(scheds)
         if why in (schema.REASON_BY_HAND, schema.REASON_STUDIO, schema.REASON_DONE):
             return {"who": "you", "kind": "parked", "text": "parked"}
         return {"who": "you", "kind": "parked", "text": "paused: %s" % why}
     return {"who": "you", "kind": "failure", "text": "status.md unreadable"}
+
+
+def _scheduled(scheds):
+    from . import schedules
+    return {"who": "scheduled", "kind": "scheduled", "text": schedules.brief(scheds)}
 
 
 def span(secs):
@@ -183,16 +201,16 @@ def driver(meta, running=None, present=()):
     return "you" if you else "nobody"
 
 
-def column(meta, running=None, present=(), jobs=()):
+def column(meta, running=None, present=(), jobs=(), scheds=()):
     """The board column (docs/collaboration.md §8.2), from the ball and the driver."""
-    if lifecycle(meta) != "open":
+    if _open(meta, scheds) != "open":
         return "Done"
     d = driver(meta, running, present)
     if d in ("runner", "you + runner"):
         return "Working: agent"
     if d == "you":
         return "Working: you"
-    b = ball(meta, running, present, jobs)
+    b = ball(meta, running, present, jobs, scheds=scheds)
     if b["kind"] in NEEDS_YOU:
         return "Needs you"
     if b["kind"] == "queued":
@@ -217,6 +235,7 @@ def _next(meta, now, tz):
 def ps(entries, show_all=False, now=None, raw=False):
     """Lines for ``wpk ps``: whose move each packet is (``raw``: the executor's
     state instead). Projects that are done are left out unless ``show_all``."""
+    from . import schedules
     now = now or clock.now()
     rows = []
     roots, kept, order = {e["root"] for e in entries}, {}, []
@@ -234,7 +253,9 @@ def ps(entries, show_all=False, now=None, raw=False):
         except (ProjectError, clock.ResumeError):
             tz = clock.zone(None)
         pk = packets(e["path"], e["root"])
-        if not show_all and pk and pk[0][2] is not None and lifecycle(pk[0][2]) != "open":
+        top = pk[0][2] if pk else None
+        scheds = schedules.armed(e["path"], top, now) if top else []
+        if not show_all and top is not None and _open(top, scheds) != "open":
             continue
         for depth, pkt, meta, body in pk:
             if meta is None:
@@ -248,10 +269,24 @@ def ps(entries, show_all=False, now=None, raw=False):
             if raw:
                 what = meta["state"]
             else:
-                b = ball(meta, _live(pkt, now))
+                b = ball(meta, _live(pkt, now), scheds=scheds if not depth else ())
                 what = "%s:%s" % (b["who"], b["kind"])
             rows.append((e["name"], "  " * depth + pkt.wpid[:8], what,
                          str(meta["step"]), _next(meta, now, tz), summary))
+            if not depth:
+                try:
+                    all_ = schedules.rows(e["path"], meta, now)
+                except (schedules.ScheduleError, OSError, ValueError, KeyError) as ex:
+                    rows.append(("  schedules", "-", "?", "-", "-", str(ex)))
+                    continue
+                for r in all_:
+                    last = "last: %s" % r["last_text"] if r["last"] else "never run"
+                    rows.append(("  " + r["name"], "-", r["status"].capitalize(),
+                                 str((r["run"] or r["last"] or {}).get("n", 0)),
+                                 "%s (%s)" % (r["next_t"].astimezone(tz).strftime("%Y-%m-%d %H:%M"),
+                                              relative((r["next_t"] - now).total_seconds()))
+                                 if r["next_t"] else "-", "every %s; %s" % (
+                                     r["every"], r["run_text"] or last)))
     head = ("PROJECT", "WPID", "STATE" if raw else "BALL", "STEP", "NEXT", "LAST SUMMARY")
     if not rows:
         return []

@@ -135,7 +135,7 @@
       {#- One line, cut to fit; the whole of it is in the body. -#}
       {% if c.running %}{% set brief = (c.running.name or c.running.short) ~ " step " ~ c.running.step ~ (", " ~ c.running.for if c.running.for else "") %}
       {% elif k == "queued" %}{% set why = waiting.get(c.root.wpid) if c.root and waiting else none %}{% set brief = "waiting on: " ~ why.why if why and why.waiting else "due now" %}
-      {% elif k == "scheduled" %}{% set brief = "wakes " ~ c.root.next %}
+      {% elif k == "scheduled" %}{% set brief = "wakes " ~ c.root.next if c.root.state == "SLEEPING" else "Scheduled: " ~ c.ball.text %}
       {% elif k == "question" %}{% set brief = "Asks: " ~ c.ball.text %}
       {% elif k == "failure" %}{% set brief = c.ball.text %}
       {% elif k == "review" %}{% set brief = "finished " ~ c.finished ~ ": review it" %}
@@ -166,7 +166,7 @@
         {% if why and why.waiting %}<div class="line"><span class="cls {{ why['class'] }}">{{ why['class'] }}</span> waiting on: {{ why.why }}</div>
         {% else %}<div class="line">due now, waiting for {{ "the runner" if runner else "<code>wpk tick</code>"|safe }}</div>{% endif %}
       {% elif k == "scheduled" %}
-        <div class="line">wakes {{ c.root.next }}</div>
+        <div class="line">{% if c.root.state == "SLEEPING" %}wakes {{ c.root.next }}{% else %}Scheduled: {{ c.ball.text }}{% endif %}</div>
       {% elif k == "question" %}
         <div class="line"><strong>Asks:</strong> {{ c.ball.text }}</div>
         <div class="line muted">open to answer, or <code>wpk answer {{ c.name }}</code></div>

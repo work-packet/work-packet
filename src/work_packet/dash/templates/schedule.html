@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{#- One schedule: what it is, and every run (docs/schedules.md). -#}
+{% import "_schedules.html" as scm with context %}
+{% set base = "/p/" ~ (e.name|urlencode) %}
+{% block title %}{{ e.name }}: {{ r.name }}{% endblock %}
+{% block crumbs %}/ <a href="{{ base }}">{{ e.name }}</a> / <a href="{{ base }}#schedules">schedules</a>{% endblock %}
+{% block main %}
+<h1>{{ r.name }} {{ scm.state(r) }}</h1>
+<table class="kv">
+<tr><td>Runs</td><td>every {{ r.every }}{% if r.next %} · next {{ r.next }}{% endif %}</td></tr>
+<tr><td>What</td><td><code>{{ r.what }}</code></td></tr>
+<tr><td>In</td><td><code>{{ folder }}</code>{% if r.size %} · size {{ r.size }}{% endif %}</td></tr>
+<tr><td>Tells you</td><td>{{ {"quiet": "of failures only", "push": "of new output and failures, with a push"}.get(r.notify, "of new output and failures, on the board") }}{% if r.output %} · output: {% for g in r.output %}<code>{{ g }}</code> {% endfor %}{% endif %}</td></tr>
+{% if r.run_text %}<tr><td>Now</td><td>{{ r.run_text }}</td></tr>{% endif %}
+</table>
+{% if r.status == "overdue" %}<p class="err">It is overdue and nothing has started it. Is the runner on?</p>{% endif %}
+{% if is_owner %}<p>{{ scm.acts(e, r) }}</p>{% endif %}
+<h2>Runs</h2>
+{% for x in runs %}
+<details{{ " open" if loop.first }}><summary><span class="state {{ {"ok": "COMPLETED", "failed": "FAILED"}.get(x.state, "PAUSED") }}">{{ x.state|upper }}</span>
+ <strong>{{ x.n }}</strong> · {{ x.when }} {% if x.n in fresh %}<span class="state COMPLETED">NEW</span>{% endif %} <span class="{{ 'err' if x.state == 'failed' else '' }}">{{ x.text }}</span></summary>
+<p class="muted">due {{ x.due_l }}{% if x.asked %} · asked for by {{ x.asked }}{% endif %}{% if x.late_s > 600 %} · started {{ span(x.late_s) }} late{% endif %}{% if x.missed %} · {{ x.missed }} earlier missed{% endif %}{% if x.skipped %} · {{ x.skipped }} fell due while it ran or waited{% endif %} · ended {{ x.end_l }}{% if x.host %} · on {{ x.host }}{% endif %}{% if x.exit is defined and x.exit is not none %} · exit {{ x.exit }}{% endif %}{% if x.kind == "step" %} · <a href="{{ base }}/tasks">tasks</a>{% endif %}</p>
+{% if x.said %}<ul>{% for s in x.said %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+{% if x.files %}<p>New or changed: {% for f in x.files %}<a href="{{ base }}/schedules/{{ r.name|urlencode }}/file?path={{ f|urlencode }}"><code>{{ f }}</code></a>{{ ", " if not loop.last }}{% endfor %}{% if x.n_files > x.files|length %} and {{ x.n_files - x.files|length }} more{% endif %} <span class="muted">(as they are now)</span></p>{% endif %}
+{% if x.tail %}<pre class="log">{{ x.tail }}</pre>{% elif x.kind == "command" %}<p class="muted">No output.</p>{% endif %}
+</details>
+{% else %}<p class="muted">It has not run yet.</p>{% endfor %}
+{% endblock %}

@@ -48,7 +48,7 @@ periodically for weeks or months, and it costs nothing while it waits.
 | `resume: now` | The default: runnable again straight away |
 | `resume: in 10 days` | A one-shot timer, relative to when the step commits |
 | `resume: 2027-01-10 09:00` / `resume: on 10 Jan` | A one-shot timer at an absolute time; "10 Jan" means the next one in the future |
-| `every: monday 08:00` | A recurrence rule kept by the executor |
+| `wpk schedule add` (was `every: monday 08:00`) | A recurrence the owner sets, kept outside the memento (`schedules.md`, built 2026-12-25) |
 | `wait: child <WPID>` / `wait: message` | Wake on an event, optionally with a time limit (`until: in 3 days`) |
 
 ### Design rules

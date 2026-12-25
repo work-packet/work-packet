@@ -1642,6 +1642,8 @@ def mark(pkt, op, by=None, note=None, autonomy=None, review=None):
                     return Outcome(NOT_RUNNABLE, "its sub-packet %s is taken by %s; release it "
                                    "first" % (x["name"], m["taken_by"]))
     out = _mark(pkt, op, by, note, autonomy, review)
+    if out.code == OK and op in ("done", "drop", "reopen"):
+        out = Outcome(OK, out.msg + _schedules_said(pkt, op))
     if out.code != OK or not inner:
         return out
     from .views import lifecycle
@@ -1658,6 +1660,25 @@ def mark(pkt, op, by=None, note=None, autonomy=None, review=None):
         did.append("%s %s" % (name, {"done": "done", "drop": "dropped"}[how])
                    if got.code == OK else "%s not closed: %s" % (name, got.msg))
     return Outcome(OK, out.msg + "; with it: " + ", ".join(did)) if did else out
+
+
+def _schedules_said(pkt, op):
+    """What closing or reopening a project's root does to its schedules, to add to the
+    outcome (docs/schedules.md); "" for none."""
+    from . import schedules
+    from .project import ProjectError, load_project, project_of
+    try:
+        proj = project_of(pkt.path)
+        if not proj or load_project(proj).get("root") != pkt.wpid:
+            return ""
+        on = [d["name"] for d in schedules.load(proj) if not d.get("paused")]
+    except (OSError, ProjectError, schedules.ScheduleError):
+        return ""
+    if not on:
+        return ""
+    return "; its schedule%s %s: %s" % ("" if len(on) == 1 else "s", (
+        "goes on" if len(on) == 1 else "go on") if op == "reopen" else (
+        "stops" if len(on) == 1 else "stop"), ", ".join(on))
 
 
 def packet_of(entry):
