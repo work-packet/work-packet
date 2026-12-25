@@ -1,6 +1,6 @@
 # Request: scheduled tasks (run this every so often)
 
-Status: built 2026-12-25, not installed (`docs/schedules.md`). Written 2026-12-25 from the `project-pr` packet, against `main` at `383fad1`.
+Status: built and installed 2026-12-25 (`docs/schedules.md`). Written 2026-12-25 from the `project-pr` packet, against `main` at `383fad1`.
 
 **Files, probably:** `src/work_packet/clock.py`, `schema.py`, `executor.py`, `views.py`, `cli.py`, `dash/`, `docs/roadmap.md`
 

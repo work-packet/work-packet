@@ -1,6 +1,6 @@
 # Schedules
 
-Status: **built** 2026-12-25, not installed (`schedules.py`). Answers `schedule-request.md`. The status table is at the end.
+Status: **built and installed** 2026-12-25 (`schedules.py`). Answers `schedule-request.md`. The status table is at the end.
 
 A schedule runs a command, or gives a packet a new task, every so often. It belongs to the project, not to a
 memento: no step renews it, and a failed run does not end it.
@@ -17,7 +17,7 @@ memento: no step renews it, and a failed run does not end it.
 | 4: pausing the project does not disturb the schedule | `triggers.md` §3.1: pausing holds firings | Both: commands run anyway; a step run is *held*, and starts once the packet is free. The schedule stays armed |
 | Busy when due | `triggers.md` had skip or queue | One rule: a run held or running absorbs later due times, and counts them |
 | 7: host | Sizes already carry a host constraint (`c4-fast` is a9550 only) | `--size`, for commands. Steps use the project's size |
-| `collect.py` exits 0 with no `gh` login | wpk can't see that | `--size`; better, the script should exit non-zero |
+| `collect.py` exited 0 with no `gh` login | wpk can't see that | `--size`; the script now exits non-zero |
 | Told of new output | Not in the request; asked for 2026-12-25 | "Telling you", below |
 
 `roadmap-v2.md` D3 wants triggers, reminders and watchers in one agenda. This is its "runner, by time" part. The
@@ -99,12 +99,11 @@ next due time. `wpk tick` does the same pass, so a site with only cron works.
 | 3 | `wpk schedule`, `wpk ps`, done | done |
 | 4 | The board: Scheduled, the schedule's page, items | done |
 | 5 | Push and digest | done |
-| 6 | Install; move `project-pr` off `WEEKLY.md` | needs the owner's go-ahead |
+| 6 | Install; move `project-pr` off `WEEKLY.md` | done 2026-12-25 (`e7b0acf`) |
 
 Tests: `tests/test_schedules.py`. Also run by hand on 2026-12-25: a real `wpk serve` on an empty home, one schedule with output and one that fails.
 
-To finish step 6, once installed (in `/packets/main/project-pr`):
-
-    wpk schedule add collect --every "monday 05:41" --size c4-fast --time 10m --output "data/*.json" -- python3 tools/collect.py
-
-then end the `resume: at` loop and delete `WEEKLY.md`. The loop's times were UTC (`05:41Z`); a schedule's are in the project's `tz`.
+Step 6, as done: the shared install was replaced (the old package is `/packets/opt/wpk-pkg-backup-383fad1`) and wpkd restarted in place.
+`project-pr` has the schedule `collect` (Mondays 05:41, `c4-fast`); a trial of the same command through wpkd got 169 repos on a9550.
+Its `resume: at` loop is ended by pausing the packet, and `WEEKLY.md` is now a pointer. a9550's local zone is UTC, so 05:41 is the time it was.
+The first scheduled run is 2026-12-28.
